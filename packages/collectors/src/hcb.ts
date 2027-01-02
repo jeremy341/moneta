@@ -1,10 +1,11 @@
 // HCB: the ledger of each program's organization. Memos and users are never stored.
-import { db, schema } from "@moneta/db";
+import { db, getMeta, schema } from "@moneta/db";
 import { and, eq, isNull, like, lt, notInArray, or, sql } from "drizzle-orm";
 import { request } from "./http.ts";
+import { matchOrgs } from "./match.ts";
 import { unchanged, type Figures } from "./reread.ts";
 import { lineType, moved, moves, type HcbTransfer } from "./transfers.ts";
-import { insertAll, normalise, saveMeta } from "./util.ts";
+import { insertAll, saveMeta } from "./util.ts";
 
 const API = "https://hcb.hackclub.com/api/v3";
 // HCB allows 1,000 requests in 5 minutes from one address. This keeps under 900.
@@ -23,6 +24,7 @@ interface Org {
   financially_frozen?: boolean;
   website?: string | null;
   donation_link?: string | null;
+  demo_mode?: boolean;
 }
 
 interface Txn {
@@ -51,8 +53,50 @@ async function pages<T extends { id: string }>(path: string): Promise<T[]> {
 
 const transfersOf = async (orgId: string) => (await pages<HcbTransfer>(`/organizations/${orgId}/transfers`)).filter(moved);
 
-/** "YSWS - Boba Drops" or "ysws-boba-drops" becomes "bobadrops". */
-const bare = (text: string) => normalise(text.replace(/ysws/gi, " "));
+/** An organization asked for by name or id, or null when there is no public one. */
+async function named(name: string) {
+  try {
+    return await request(`${API}/organizations/${name}?${HIDE}`, GAP, (r) => r.json() as Promise<Org>);
+  } catch (error) {
+    if (error instanceof Error && /^(403|404) /.test(error.message)) return null;
+    throw error;
+  }
+}
+
+/** How long before a program with no organization is asked about again. */
+const ASK_AGAIN = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Some organizations with public finances are left out of HCB's directory, Fallout's among them.
+ * Those are asked for by name, and held to the same naming rules as the listed ones.
+ * `stored` is the organization found for a program before, and `taken` the ones other programs have.
+ * `held` is the ones to leave as they are because HCB did not answer.
+ */
+async function unlisted(programs: { id: number; slug: string; name: string }[], stored: Map<number, string>, taken: Set<string>) {
+  const asked = (await getMeta<Record<string, string>>("hcb:asked")) ?? {};
+  const found = new Map<number, Org>();
+  const held = new Map<number, string>();
+  for (const program of programs) {
+    const known = stored.get(program.id);
+    if (!known && Date.now() - Date.parse(asked[program.slug] ?? "1970-01-01") < ASK_AGAIN) continue;
+    try {
+      for (const name of known ? [known] : [program.slug, `ysws-${program.slug}`]) {
+        const org = await named(name);
+        if (org && !org.demo_mode && !taken.has(org.id) && matchOrgs([org], [program]).size) {
+          taken.add(org.id);
+          found.set(program.id, org);
+          break;
+        }
+      }
+      if (found.has(program.id)) delete asked[program.slug];
+      else asked[program.slug] = new Date().toISOString();
+    } catch (error) {
+      if (known) held.set(program.id, known);
+      console.error(`  hcb: could not look for ${program.slug}: ${String(error)}`);
+    }
+  }
+  return { found, held, asked };
+}
 
 type StoredTransfer = typeof schema.hcbTransfers.$inferInsert;
 const stored = (toOrg: string, t: HcbTransfer): StoredTransfer => ({
@@ -89,29 +133,21 @@ function orgRow(org: Org, programId: number, read: NonNullable<schema.OrgInfo["r
 export async function importHcb() {
   const orgs = await pages<Org>("/organizations");
   const programs = await db().select({ id: schema.programs.id, slug: schema.programs.slug, name: schema.programs.name }).from(schema.programs);
-  const byName = new Map<string, number>();
-  for (const p of programs) {
-    byName.set(normalise(p.slug), p.id);
-    byName.set(normalise(p.name), p.id);
-  }
-
-  // A program's org is the one named "YSWS - <program>". Failing that, an HQ org with exactly its name.
-  const matches = new Map<number, Org>();
-  for (const org of orgs) {
-    if (!/ysws/i.test(`${org.name} ${org.slug}`)) continue;
-    const id = byName.get(bare(org.name)) ?? byName.get(bare(org.slug));
-    if (id !== undefined && !matches.has(id)) matches.set(id, org);
-  }
-  for (const org of orgs) {
-    if (org.category !== "hack_club_hq") continue;
-    const id = byName.get(normalise(org.name));
-    if (id !== undefined && !matches.has(id)) matches.set(id, org);
-  }
+  const matches = matchOrgs(orgs, programs);
   // Nothing matched means something is wrong at one end, so what we have stays.
   if (matches.size === 0) throw new Error(`none of ${orgs.length} organizations matched a program`);
+  const listed = orgs.length;
+
+  const before = new Map((await db().select().from(schema.hcbOrgs)).map((o) => [o.id, o]));
+  const storedByProgram = new Map([...before.values()].flatMap((o) => (o.programId === null ? [] : [[o.programId, o.id] as const])));
+  const taken = new Set([...matches.values()].map((org) => org.id));
+  const { found, held, asked } = await unlisted(programs.filter((p) => !matches.has(p.id)), storedByProgram, taken);
+  for (const [programId, org] of found) {
+    matches.set(programId, org);
+    orgs.push(org);
+  }
 
   // An organization whose money has not moved keeps what is stored. HCB_FULL=1 reads them all.
-  const before = new Map((await db().select().from(schema.hcbOrgs)).map((o) => [o.id, o]));
   const kept: { programId: number; org: Org }[] = [];
   const ledgers: { programId: number; org: Org; txns: Txn[]; received: HcbTransfer[] }[] = [];
   let failed = 0;
@@ -137,7 +173,7 @@ export async function importHcb() {
 
   // Where money sent out went is only on the receiver's list. Programs are read already; the Hack
   // Club funds that several of them deal with are read when something is still unaccounted for.
-  const programOrgs = new Set([...matches.values()].map((org) => org.id));
+  const programOrgs = new Set([...[...matches.values()].map((org) => org.id), ...held.values()]);
   const arrived = new Map(ledgers.flatMap(({ org, received }) => received.map((t) => [t.id, stored(org.id, t)] as const)));
   const known = new Map((await db().select().from(schema.hcbTransfers)).map((t) => [t.id, t]));
   const sentElsewhere = ledgers.flatMap(({ org, txns }) =>
@@ -174,6 +210,7 @@ export async function importHcb() {
 
   const programName = new Map(programs.map((p) => [p.id, p.name]));
   const programByOrg = new Map([...matches].map(([programId, org]) => [org.id, programId]));
+  for (const [programId, orgId] of held) programByOrg.set(orgId, programId);
 
   let lines = 0;
   await db().transaction(async (tx) => {
@@ -266,7 +303,7 @@ export async function importHcb() {
     // Today's balances. Reading twice in a day keeps the later one.
     const today = new Date().toISOString().slice(0, 10);
     const balances = [...programOrgs].flatMap((id) => {
-      const balanceCents = orgById.get(id)!.balances?.balance_cents;
+      const balanceCents = orgById.get(id)?.balances?.balance_cents;
       return balanceCents === undefined ? [] : [{ orgId: id, date: today, balanceCents }];
     });
     const b = schema.hcbBalances;
@@ -278,7 +315,8 @@ export async function importHcb() {
     );
 
     lines = await tx.$count(schema.transactions);
-    await saveMeta(tx, "source:hcb", { url: `${API}/organizations`, rows: lines, organizations: matches.size, seen: orgs.length });
+    await saveMeta(tx, "hcb:asked", asked);
+    await saveMeta(tx, "source:hcb", { url: `${API}/organizations`, rows: lines, organizations: programOrgs.size, seen: listed });
   });
-  return `${ledgers.length} organizations read, ${kept.length} unchanged, ${lines} transactions (${orgs.length} organizations listed)${failed ? `, ${failed} could not be read` : ""}`;
+  return `${ledgers.length} organizations read, ${kept.length} unchanged, ${lines} transactions (${listed} organizations listed, ${found.size} more found by name)${failed ? `, ${failed} could not be read` : ""}`;
 }

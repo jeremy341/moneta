@@ -1,0 +1,59 @@
+---
+// Programs with their main figures. Less important columns leave on small screens.
+import type { ProgramRow } from "@moneta/db";
+import { dash, dollars, money, num } from "../lib/format";
+import Spark from "./charts-ssr/Spark.astro";
+
+interface Props {
+  programs: ProgramRow[];
+  /** Ships per month for each program id. */
+  trends: Map<number, number[]>;
+  /** Makes the headers sort links. */
+  sort?: { key: string; href: (key: string) => string };
+}
+
+const { programs, trends, sort } = Astro.props;
+const columns = [
+  ["ships", "Ships", ""],
+  ["hours", "Hours", "max-sm:hidden"],
+  ["shippers", "Shippers", "max-md:hidden"],
+  ["countries", "Countries", "max-lg:hidden"],
+  ["spent", "HCB out", "max-sm:hidden"],
+  ["cost", "Out per hour", "max-lg:hidden"],
+] as const;
+---
+
+<div class="overflow-x-auto">
+  <table class="w-full tabular-nums">
+    <thead>
+      <tr class="border-b text-xs text-muted-foreground">
+        <th class="py-2 pr-3 text-left font-normal">
+          {sort ? <a class:list={["hover:text-foreground", sort.key === "name" && "text-foreground"]} href={sort.href("name")}>Program</a> : "Program"}
+        </th>
+        {columns.map(([key, label, hide]) => (
+          <th class:list={["px-3 py-2 text-right font-normal whitespace-nowrap", hide]}>
+            {sort ? <a class:list={["hover:text-foreground", sort.key === key && "text-foreground"]} href={sort.href(key)}>{label}{sort.key === key && " ↓"}</a> : label}
+          </th>
+        ))}
+        <th class="py-2 pl-3 text-right font-normal max-sm:hidden">Ships by month</th>
+      </tr>
+    </thead>
+    <tbody>
+      {programs.map((p) => (
+        <tr class="border-b border-border/60 hover:bg-white/[0.03]">
+          <td class="max-w-64 py-2 pr-3">
+            <a class="font-medium underline-offset-4 hover:underline" href={`/programs/${p.slug}`}>{p.name}</a>
+            {p.status && <span class="ml-2 text-xs text-muted-foreground">{p.status}</span>}
+          </td>
+          <td class="px-3 py-2 text-right">{num(p.ships)}</td>
+          <td class="px-3 py-2 text-right max-sm:hidden">{num(p.hours)}</td>
+          <td class="px-3 py-2 text-right max-md:hidden">{num(p.shippers)}</td>
+          <td class="px-3 py-2 text-right max-lg:hidden">{num(p.countries)}</td>
+          <td class="px-3 py-2 text-right max-sm:hidden">{dollars(p.spentCents)}</td>
+          <td class="px-3 py-2 text-right max-lg:hidden">{p.costPerHourCents === null ? dash : money(p.costPerHourCents)}</td>
+          <td class="py-2 pl-3 max-sm:hidden"><Spark values={trends.get(p.id) ?? []} class="ml-auto h-6 w-24" /></td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</div>

@@ -1,0 +1,98 @@
+---
+import { dailyShips, programEvents, type ProgramRow } from "@moneta/db";
+import { localDate, monthName } from "../../lib/dates";
+import { num } from "../../lib/format";
+import { SERIES } from "../../lib/palette";
+import { add, programMonthly } from "../../lib/program";
+import Columns from "../charts-ssr/Columns.astro";
+import Figures from "../Figures.astro";
+import Section from "../Section.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const [{ months, rows }, days, events] = await Promise.all([programMonthly(program), dailyShips(program.id), programEvents(program.id)]);
+const iso = (date: Date) => date.toISOString().slice(0, 10);
+const markers = events
+  .map((e) => ({ index: months.indexOf(`${iso(e.startsAt).slice(0, 7)}-01`), label: `${e.title} (${iso(e.startsAt)})` }))
+  .filter((m) => m.index >= 0);
+
+const DAY = 86_400_000;
+const WINDOW = 14;
+const lastShip = days.length ? localDate(days.at(-1)!.date).getTime() : 0;
+const around = (at: string, from: number, to: number) => {
+  const start = localDate(at).getTime();
+  return add(
+    days.filter((d) => {
+      const offset = Math.round((localDate(d.date).getTime() - start) / DAY);
+      return offset >= from && offset < to;
+    }).map((d) => d.ships),
+  );
+};
+const list = events.map((e) => {
+  const date = iso(e.startsAt);
+  // Only events with a full window of data on both sides are compared.
+  const complete = localDate(date).getTime() + WINDOW * DAY <= lastShip;
+  return {
+    ...e,
+    date,
+    minutes: e.endsAt ? Math.round((e.endsAt.getTime() - e.startsAt.getTime()) / 60_000) : null,
+    before: complete ? around(date, -WINDOW, 0) : null,
+    after: complete ? around(date, 0, WINDOW) : null,
+  };
+});
+const compared = list.filter((e) => e.before !== null);
+---
+
+{
+  events.length === 0 ? (
+    <p class="mt-6 text-muted-foreground">No events are linked. An event is linked when its tag or title names the program.</p>
+  ) : (
+    <>
+      <Figures
+        class="mt-6"
+        items={[
+          { title: "Events", value: num(events.length) },
+          { title: "First", value: list.at(-1)!.date },
+          { title: "Latest", value: list[0]!.date },
+          { title: "With a recording", value: num(list.filter((e) => e.video).length) },
+          { title: "Ships in the 14 days before", value: compared.length ? num(add(compared.map((e) => e.before!)) / compared.length) : "-", note: "average per event" },
+          { title: "Ships in the 14 days after", value: compared.length ? num(add(compared.map((e) => e.after!)) / compared.length) : "-", note: "average per event" },
+        ]}
+      />
+      <Section title="Ships around events" note="Dots mark months with an event">
+        <Columns labels={months.map(monthName)} series={[{ name: "Ships", color: SERIES[0], values: rows.map((r) => r.ships) }]} markers={markers} />
+      </Section>
+      <Section title="Every event" note="Ships approved in the two weeks before and after each one. Events close together share days, and approval comes after the work, so this does not show cause.">
+        <div class="overflow-x-auto">
+          <table class="w-full tabular-nums">
+            <thead class="text-xs text-muted-foreground">
+              <tr class="border-b">
+                <th class="py-2 text-left font-normal">Date</th>
+                <th class="px-3 py-2 text-left font-normal">Event</th>
+                <th class="px-3 py-2 text-right font-normal max-sm:hidden">Minutes</th>
+                <th class="px-3 py-2 text-right font-normal">Before</th>
+                <th class="py-2 pl-3 text-right font-normal">After</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((e) => (
+                <tr class="border-b border-border/60 align-top">
+                  <td class="py-1.5 whitespace-nowrap text-muted-foreground">{e.date}</td>
+                  <td class="px-3 py-1.5">
+                    {e.title}
+                    {e.video && <a class="ml-2 text-xs underline underline-offset-4" href={e.video} rel="noreferrer">Recording</a>}
+                  </td>
+                  <td class="px-3 py-1.5 text-right max-sm:hidden">{num(e.minutes)}</td>
+                  <td class="px-3 py-1.5 text-right">{num(e.before)}</td>
+                  <td class="py-1.5 pl-3 text-right">{num(e.after)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+    </>
+  )
+}

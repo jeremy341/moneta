@@ -1,0 +1,113 @@
+---
+import { programRows, type ProgramRow } from "@moneta/db";
+import { decimal, dollars, money, num } from "../../lib/format";
+import { median, ratio } from "../../lib/program";
+import Section from "../Section.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const programs = await programRows();
+
+const METRICS: [string, (p: ProgramRow) => number | null, (n: number | null) => string][] = [
+  ["Ships", (p) => p.ships, num],
+  ["Approved hours", (p) => p.hours, num],
+  ["Shippers", (p) => p.shippers, num],
+  ["Countries", (p) => p.countries, num],
+  ["GitHub stars", (p) => p.stars, num],
+  ["Hours per ship", (p) => ratio(p.hours, p.ships), decimal],
+  ["Ships per shipper", (p) => ratio(p.ships, p.shippers), decimal],
+  ["Hours per shipper", (p) => ratio(p.hours, p.shippers), decimal],
+  ["Stars per ship", (p) => ratio(p.stars, p.ships), decimal],
+  ["Sign-ups (catalog)", (p) => p.catalog?.participants ?? null, num],
+  ["Budget estimate", (p) => p.budgetCents, dollars],
+  ["HCB total raised", (p) => p.raisedCents, dollars],
+  ["HCB money out", (p) => p.spentCents, dollars],
+  ["HCB balance", (p) => p.balanceCents, dollars],
+  ["Out per approved hour", (p) => p.costPerHourCents, money],
+  ["Out per ship", (p) => p.costPerShipCents, money],
+];
+
+const table = METRICS.map(([name, pick, show]) => {
+  const values = programs.map(pick).filter((v): v is number => v !== null);
+  const mine = pick(program);
+  return {
+    name,
+    mine: show(mine),
+    median: show(median(values)),
+    rank: mine === null ? null : values.filter((v) => v > mine).length + 1,
+    of: values.length,
+    // Share of programs below this one.
+    above: mine === null || values.length < 2 ? null : values.filter((v) => v < mine).length / (values.length - 1),
+  };
+});
+
+const closest = programs
+  .filter((p) => p.id !== program.id && p.ships !== null)
+  .sort((a, b) => Math.abs(a.ships! - (program.ships ?? 0)) - Math.abs(b.ships! - (program.ships ?? 0)))
+  .slice(0, 6);
+---
+
+<Section title="Where it stands" note="Against every program that has the figure. A longer bar means higher than more programs, which is not always better.">
+  <div class="overflow-x-auto">
+    <table class="w-full tabular-nums">
+      <thead class="text-xs text-muted-foreground">
+        <tr class="border-b">
+          <th class="py-2 text-left font-normal">Figure</th>
+          <th class="px-3 py-2 text-right font-normal">{program.name}</th>
+          <th class="px-3 py-2 text-right font-normal">Median</th>
+          <th class="px-3 py-2 text-right font-normal">Rank</th>
+          <th class="w-1/3 py-2 pl-3 text-left font-normal max-md:hidden">Higher than</th>
+        </tr>
+      </thead>
+      <tbody>
+        {table.map((row) => (
+          <tr class="border-b border-border/60">
+            <td class="py-1.5">{row.name}</td>
+            <td class="px-3 py-1.5 text-right">{row.mine}</td>
+            <td class="px-3 py-1.5 text-right text-muted-foreground">{row.median}</td>
+            <td class="px-3 py-1.5 text-right text-muted-foreground">{row.rank === null ? "-" : `${row.rank} of ${row.of}`}</td>
+            <td class="py-1.5 pl-3 max-md:hidden">
+              {row.above !== null && (
+                <span class="flex items-center gap-2">
+                  <span class="h-1.5 flex-1 bg-white/5"><span class="block h-full bg-[#3987e5]" style={`width:${Math.round(row.above * 100)}%`} /></span>
+                  <span class="w-9 text-right text-xs text-muted-foreground">{Math.round(row.above * 100)}%</span>
+                </span>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</Section>
+
+<Section title="Programs closest in size" note="By number of ships" href={`/compare?${[program, ...closest.slice(0, 3)].map((p) => `p=${p.slug}`).join("&")}`} action="Compare side by side">
+  <div class="overflow-x-auto">
+    <table class="w-full tabular-nums">
+      <thead class="text-xs text-muted-foreground">
+        <tr class="border-b">
+          <th class="py-2 text-left font-normal">Program</th>
+          <th class="px-3 py-2 text-right font-normal">Ships</th>
+          <th class="px-3 py-2 text-right font-normal">Hours per ship</th>
+          <th class="px-3 py-2 text-right font-normal">Shippers</th>
+          <th class="px-3 py-2 text-right font-normal max-sm:hidden">Countries</th>
+          <th class="py-2 pl-3 text-right font-normal max-sm:hidden">Money out</th>
+        </tr>
+      </thead>
+      <tbody>
+        {[program, ...closest].map((p) => (
+          <tr class:list={["border-b border-border/60", p.id === program.id && "bg-white/5"]}>
+            <td class="py-1.5"><a class="underline-offset-4 hover:underline" href={`/programs/${p.slug}?tab=ranking`}>{p.name}</a></td>
+            <td class="px-3 py-1.5 text-right">{num(p.ships)}</td>
+            <td class="px-3 py-1.5 text-right">{decimal(ratio(p.hours, p.ships))}</td>
+            <td class="px-3 py-1.5 text-right">{num(p.shippers)}</td>
+            <td class="px-3 py-1.5 text-right max-sm:hidden">{num(p.countries)}</td>
+            <td class="py-1.5 pl-3 text-right max-sm:hidden">{dollars(p.spentCents)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</Section>

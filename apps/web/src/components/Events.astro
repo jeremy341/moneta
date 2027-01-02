@@ -8,11 +8,12 @@ const { events } = Astro.props;
 
 {
   events.length === 0 ? (
-    <p class="text-muted-foreground">No events yet.</p>
+    <p class="text-muted-foreground">No events recorded.</p>
   ) : (
     <ul>
       {events.map((e) => (
-        <li class="flex gap-3 border-b py-2 last:border-0">
+        <li class="flex gap-3 border-b border-border/60 py-2 last:border-0">
+          <time class="shrink-0 text-muted-foreground tabular-nums">{e.startsAt.toISOString().slice(0, 10)}</time>
           <span class="min-w-0 flex-1">
             {e.program && e.slug && (
               <a class="mr-2 font-medium underline-offset-4 hover:underline" href={`/programs/${e.slug}`}>
@@ -21,7 +22,6 @@ const { events } = Astro.props;
             )}
             {e.title}
           </span>
-          <time class="text-muted-foreground tabular-nums">{e.startsAt.toISOString().slice(0, 10)}</time>
         </li>
       ))}
     </ul>

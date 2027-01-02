@@ -1,0 +1,83 @@
+---
+import { programLedger, type ProgramRow } from "@moneta/db";
+import { money, num, typeName } from "../../lib/format";
+import { add } from "../../lib/program";
+import { TransactionsTable } from "../tables";
+import NoOrg from "./NoOrg.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const ledger = program.orgSlug ? (await programLedger(program.id)).reverse() : [];
+
+const params = Astro.url.searchParams;
+const type = params.get("type") ?? "";
+const direction = params.get("direction") ?? "";
+const shown = ledger.filter(
+  (t) => (!type || t.type === type) && (direction !== "in" || t.amountCents > 0) && (direction !== "out" || t.amountCents < 0),
+);
+const SIZE = 50;
+const pages = Math.max(1, Math.ceil(shown.length / SIZE));
+const page = Math.min(pages, Math.max(1, Math.trunc(Number(params.get("page"))) || 1));
+
+const link = (next: Record<string, string>) => {
+  const q = new URLSearchParams({ tab: "transactions", ...(type && { type }), ...(direction && { direction }), ...next });
+  for (const [key, value] of [...q]) if (!value) q.delete(key);
+  // Lands on the tabs, so filtering doesn't jump back to the top of the program.
+  return `?${q}#views`;
+};
+const kinds = [...new Set(ledger.map((t) => t.type))].sort();
+---
+
+{
+  ledger.length === 0 ? (
+    <NoOrg program={program} />
+  ) : (
+    <>
+      <section class="mt-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <form id="lines" action={`/programs/${program.slug}#views`} class="flex flex-wrap gap-2">
+            <input type="hidden" name="tab" value="transactions" />
+            <select name="type" aria-label="Kind of line" class="h-9 rounded-lg border border-input px-3 outline-none focus:border-ring">
+              <option value="">All kinds ({num(ledger.length)})</option>
+              {kinds.map((k) => (
+                <option value={k} selected={k === type}>
+                  {typeName(k)} ({num(ledger.filter((t) => t.type === k).length)})
+                </option>
+              ))}
+            </select>
+            <select name="direction" aria-label="Money in or out" class="h-9 rounded-lg border border-input px-3 outline-none focus:border-ring">
+              <option value="">In and out</option>
+              <option value="in" selected={direction === "in"}>In only</option>
+              <option value="out" selected={direction === "out"}>Out only</option>
+            </select>
+            <noscript>
+              <button type="submit" class="h-9 rounded-lg bg-foreground px-4 font-medium text-background">Show</button>
+            </noscript>
+          </form>
+          <p class="text-xs text-muted-foreground tabular-nums">
+            {num(shown.length)} lines, sum {money(add(shown.map((t) => t.amountCents)))}.{" "}
+            <a class="underline underline-offset-4 hover:text-foreground" href={`/export/transactions.csv?program=${program.slug}`}>Download CSV</a>
+          </p>
+        </div>
+        <div class="mt-3">
+          <TransactionsTable transactions={shown.slice((page - 1) * SIZE, page * SIZE).map((t) => ({ id: t.id, date: t.date, type: t.type, amountCents: t.amountCents }))} />
+        </div>
+      {pages > 1 && (
+        <nav class="mt-4 flex items-center gap-4 text-xs">
+          {page > 1 && <a class="underline underline-offset-4" href={link({ page: String(page - 1) })}>Newer</a>}
+          <span class="text-muted-foreground tabular-nums">Page {page} of {pages}</span>
+          {page < pages && <a class="underline underline-offset-4" href={link({ page: String(page + 1) })}>Older</a>}
+        </nav>
+      )}
+      </section>
+    </>
+  )
+}
+
+<script>
+  // Picking a kind or a direction shows it at once.
+  const form = document.querySelector<HTMLFormElement>("#lines");
+  form?.addEventListener("change", () => form.requestSubmit());
+</script>

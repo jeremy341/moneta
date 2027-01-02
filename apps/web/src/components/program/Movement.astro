@@ -1,0 +1,115 @@
+---
+import { listCoverage, programOverlapRows, programRows, programStatsRow, type ProgramRow } from "@moneta/db";
+import { num, percent } from "../../lib/format";
+import { countryName } from "../../lib/geo";
+import { SERIES } from "../../lib/palette";
+import { ratio } from "../../lib/program";
+import AuthorsNote from "../AuthorsNote.astro";
+import BarList from "../BarList.astro";
+import Figures from "../Figures.astro";
+import Section from "../Section.astro";
+import { MoneyFlow } from "../viz/money-flow";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const [overlap, stats, programs, named] = await Promise.all([
+  programOverlapRows(program.id, 30),
+  programStatsRow(program.id),
+  programRows(),
+  listCoverage(program.id),
+]);
+const move = stats?.detail?.movement;
+const names = new Map(programs.map((p) => [p.slug, p.name]));
+const name = (slug: string) => names.get(slug) ?? slug;
+const link = (slug: string) => `/programs/${slug}?tab=movement`;
+
+const before = (move?.previous ?? []).slice(0, 8);
+const after = (move?.next ?? []).slice(0, 8);
+// A program can be on both sides, so the node names say which side they are on.
+const nodes = [{ name: program.name }, ...before.map(([s]) => ({ name: `${name(s)} before` })), ...after.map(([s]) => ({ name: `${name(s)} after` }))];
+const links = [
+  ...before.map(([s, n]) => ({ source: `${name(s)} before`, target: program.name, value: n })),
+  ...after.map(([s, n]) => ({ source: program.name, target: `${name(s)} after`, value: n })),
+];
+const rows = (list: [string, number][], of: number | null, color: string) =>
+  list.map(([slug, n]) => ({ name: name(slug), value: n, text: `${num(n)} (${percent(ratio(n, of))})`, href: link(slug), color }));
+const byCountry = (move?.countries ?? []).filter(([code]) => move!.nextByCountry[code]).slice(0, 6);
+---
+
+{named !== null && named < 0.5 && <AuthorsNote named={named} />}
+
+{
+  !move ? (
+    <p class="mt-6 text-muted-foreground">Too few shippers can be told apart to show how they move. Groups under 5 are never shown.</p>
+  ) : (
+    <>
+      <p class="mt-4 max-w-3xl text-xs text-muted-foreground">
+        Approximate: Ships does not give every shipper an id, so some people cannot be followed. A move means the next program a shipper
+        joined after this one. Only counts are stored, and groups under 5 are left out.
+      </p>
+      <Figures
+        class="mt-4"
+        items={[
+          { title: "Shippers followed", value: num(move.people) },
+          { title: "Joined another program after", value: percent(ratio(move.movedOn, move.people)), note: `${num(move.movedOn)} shippers` },
+          { title: "Most common next", value: after[0] ? name(after[0][0]) : "-", note: after[0] && `${num(after[0][1])} shippers` },
+          { title: "Most common before", value: before[0] ? name(before[0][0]) : "-", note: before[0] && `${num(before[0][1])} shippers` },
+        ]}
+      />
+      {links.length > 0 && (
+        <Section title="Before and after" note="Left: the program they joined just before this one. Right: the one they joined next.">
+          <MoneyFlow client:visible heading={false} unit="shippers" nodes={nodes} links={links} />
+        </Section>
+      )}
+      <div class="grid gap-x-10 lg:grid-cols-2">
+        <Section title="Where they went next" note="Share of those who went on to another program">
+          <BarList rows={rows(move.next.slice(0, 15), move.movedOn, SERIES[1])} />
+        </Section>
+        <Section title="Where they came from" note="Share of this program's shippers">
+          <BarList rows={rows(move.previous.slice(0, 15), move.people, SERIES[2])} />
+        </Section>
+      </div>
+
+      <Section title="Who joins, by country" note="Shippers here, by the country they mostly ship from">
+        <BarList
+          rows={move.countries.slice(0, 15).map(([code, n]) => ({
+            name: countryName(code),
+            value: n,
+            text: `${num(n)} (${percent(ratio(n, move.people))})`,
+            href: `/countries/${code.toLowerCase()}`,
+            color: SERIES[3],
+          }))}
+        />
+      </Section>
+
+      {byCountry.length > 0 && (
+        <Section title="Where each country goes next" note="The next program, for shippers from the countries with the most here">
+          <div class="grid gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
+            {byCountry.map(([code]) => (
+              <div class="min-w-0">
+                <h3 class="mb-1 text-xs font-medium">{countryName(code)}</h3>
+                <BarList rows={move.nextByCountry[code]!.slice(0, 5).map(([slug, n]) => ({ name: name(slug), value: n, text: num(n), href: link(slug) }))} />
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+    </>
+  )
+}
+{
+  overlap.length > 0 && (
+    <Section title="Also shipped to" note="Approximate. Any program, before or after. The share is of this program's shippers.">
+      <BarList
+        rows={overlap.map((o) => ({
+          name: o.name,
+          value: o.shared,
+          text: `${num(o.shared)} (${percent(ratio(o.shared, program.shippers))})`,
+          href: link(o.slug),
+        }))}
+      />
+    </Section>
+  )
+}

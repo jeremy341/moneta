@@ -1,0 +1,98 @@
+---
+import { budgetCents, programOrg, type ProgramRow } from "@moneta/db";
+import { monthName } from "../../lib/dates";
+import { compactDollars, dollars, money } from "../../lib/format";
+import { MONEY_IN, MONEY_OUT, OTHER } from "../../lib/palette";
+import { lagText, payoutLags } from "../../lib/insights";
+import { cumulative, programMonthly, ratio } from "../../lib/program";
+import Lines from "../charts-ssr/Lines.astro";
+import Figures from "../Figures.astro";
+import Section from "../Section.astro";
+import { MoneyTable } from "../tables";
+import { MoneyChart } from "../viz/money-chart";
+import NoOrg from "./NoOrg.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const [{ months, rows, fines }, org] = await Promise.all([programMonthly(program), programOrg(program.id)]);
+const labels = months.map(monthName);
+const lag = (await payoutLags(program.id)).get(program.id);
+const withMoney = rows.findIndex((r) => r.moneyIn || r.moneyOut);
+let net = 0;
+const running = (withMoney < 0 ? [] : rows.slice(withMoney)).map((r) => {
+  net += r.moneyIn - r.moneyOut;
+  return { month: r.month, in: r.moneyIn, out: r.moneyOut, net };
+});
+const out = cumulative(rows.map((r) => r.moneyOut));
+const hours = cumulative(rows.map((r) => r.hours));
+
+const last = running.at(-1)?.month ?? null;
+const value = (cents: number | null, label: "actual" | "estimate", source: string, date: string | null) =>
+  cents === null ? null : { cents, label, source, asOf: date };
+---
+
+{
+  org ? (
+    <>
+      <p class="mt-4 text-xs text-muted-foreground">
+        Read from the HCB organization “{org.name}”, matched to this program by its name. Money out includes transfers to other
+        organizations and money set aside on card grants.
+      </p>
+      <Figures
+        class="mt-4"
+        items={[
+          { title: "Total raised", value: dollars(org.raisedCents), note: "actual" },
+          { title: "Money out", value: dollars(program.spentCents), note: "actual" },
+          { title: "Balance", value: dollars(org.balanceCents), note: "actual" },
+          { title: "HCB fee owed", value: dollars(org.info?.feeBalanceCents), note: "actual" },
+          { title: "On its way in", value: dollars(org.info?.incomingCents), note: "actual" },
+          { title: "Out per approved hour", value: money(program.costPerHourCents), note: "against $8.50" },
+          { title: "Out per ship", value: money(program.costPerShipCents) },
+          { title: "Half the money left", value: lag === undefined ? "-" : lagText(lag), note: "half the hours being approved" },
+          { title: "Out against budget", value: program.spentCents !== null && program.budgetCents ? `${Math.round((program.spentCents / program.budgetCents) * 100)}%` : "-", note: "actual over estimate" },
+        ]}
+      />
+      <Section title="Month by month">
+        <MoneyChart client:load months={running} />
+      </Section>
+      <Section title="Running totals" note="Money in and out, and what the approved hours would cost at $8.50">
+        <Lines
+          labels={labels}
+          format={dollars} axis={compactDollars}
+          series={[
+            { name: "HCB money in", color: MONEY_IN, values: cumulative(rows.map((r) => r.moneyIn)) },
+            { name: "HCB money out", color: MONEY_OUT, values: out },
+            { name: "Budget estimate from hours", color: OTHER, values: cumulative(rows.map((r) => budgetCents(r.hours))) },
+          ]}
+        />
+      </Section>
+      <Section title="Money out per approved hour" note="Everything that left so far, divided by all hours approved so far">
+        <Lines
+          labels={labels}
+          format={money} axis={compactDollars}
+          series={[
+            { name: "Out per hour (actual)", color: MONEY_OUT, values: out.map((v, i) => ratio(v, hours[i]!)) },
+            { name: "Budget rate, $8.50", color: OTHER, values: labels.map(() => 850) },
+          ]}
+        />
+      </Section>
+      <Section title="All figures" note="Each with its label, source and date">
+        <div class="overflow-x-auto">
+          <MoneyTable
+            rows={[
+              ["Budget (approved hours × $8.50)", value(program.budgetCents, "estimate", "Ships hours × $8.50", program.lastApproved)],
+              ["Total raised", value(org.raisedCents, "actual", "HCB organization", last)],
+              ["Money out", value(program.spentCents, "actual", "HCB transactions", last)],
+              ["Balance", value(org.balanceCents, "actual", "HCB organization", last)],
+              ["Fines, net", value(program.fineCents, "actual", "HCB fines ledger, via Ships", fines[0]?.date ?? null)],
+            ]}
+          />
+        </div>
+      </Section>
+    </>
+  ) : (
+    <NoOrg program={program} />
+  )
+}

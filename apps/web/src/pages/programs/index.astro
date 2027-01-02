@@ -1,33 +1,130 @@
 ---
-import { programRows } from "@moneta/db";
-import Panel from "../../components/Panel.astro";
-import Segmented from "../../components/Segmented.astro";
-import { ProgramsTable } from "../../components/tables";
+import { programRows, type ProgramRow } from "@moneta/db";
+import ProgramTable from "../../components/ProgramTable.astro";
+import Tabs from "../../components/Tabs.astro";
 import Layout from "../../layouts/Layout.astro";
+import { programTrends } from "../../lib/trends";
 
-const search = Astro.url.searchParams.get("q")?.trim() ?? "";
-const status = Astro.url.searchParams.get("status") ?? "";
-const all = await programRows(search);
-const programs = status ? all.filter((p) => p.status === status) : all;
-const filters = [["", "All"], ["live", "Live"], ["ended", "Ended"]] as const;
-const link = (value: string) => `?${new URLSearchParams({ ...(search && { q: search }), ...(value && { status: value }) })}`;
+const PER_PAGE = 50;
+const params = Astro.url.searchParams;
+const search = params.get("q")?.trim() ?? "";
+const status = params.get("status") ?? "";
+
+const sorts: Record<string, (p: ProgramRow) => number | null> = {
+  ships: (p) => p.ships,
+  hours: (p) => p.hours,
+  shippers: (p) => p.shippers,
+  countries: (p) => p.countries,
+  spent: (p) => p.spentCents,
+  cost: (p) => p.costPerHourCents,
+};
+const asked = params.get("sort") ?? "ships";
+const sort = asked in sorts || asked === "name" ? asked : "ships";
+
+const [all, trends] = await Promise.all([programRows(), programTrends()]);
+const inStatus = (p: ProgramRow, wanted: string) => !wanted || (wanted === "unlisted" ? p.status === null : p.status === wanted);
+const wanted = search.toLowerCase();
+const found = all.filter((p) => p.name.toLowerCase().includes(wanted) || !!p.description?.toLowerCase().includes(wanted));
+const shipped = all.filter((p) => p.ships).length;
+const orders = [
+  ["ships", "Most ships"],
+  ["hours", "Most hours"],
+  ["shippers", "Most people"],
+  ["countries", "Most countries"],
+  ["spent", "Most money out"],
+  ["cost", "Highest out per hour"],
+  ["name", "Name, A to Z"],
+] as const;
+const value = sorts[sort];
+// Biggest first. Programs without the value go last.
+const sorted = found
+  .filter((p) => inStatus(p, status))
+  .sort((a, b) => (value ? (value(b) ?? -1) - (value(a) ?? -1) : 0) || a.name.localeCompare(b.name));
+
+const pages = Math.max(1, Math.ceil(sorted.length / PER_PAGE));
+const page = Math.min(pages, Math.max(1, Math.trunc(Number(params.get("page"))) || 1));
+const shown = sorted.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+
+const address = (change: Record<string, string>) => {
+  const next = new URLSearchParams({ q: search, status, sort, ...change });
+  for (const [key, v] of [...next]) if (!v || (key === "sort" && v === "ships")) next.delete(key);
+  return `?${next}`;
+};
+const filters = [
+  ["", "All"],
+  ["active", "Active"],
+  ["upcoming", "Upcoming"],
+  ["ended", "Ended"],
+  ["unlisted", "Not in the catalog"],
+].map(([id, label]) => [id!, label!, String(found.filter((p) => inStatus(p, id!)).length)] as const);
 ---
 
-<Layout title="Programs · Moneta" sample={programs.some((p) => p.sample)}>
-  <h1 class="text-2xl font-semibold tracking-tight">Programs</h1>
-  <p class="mb-4 text-muted-foreground">
-    {programs.length} {programs.length === 1 ? "program" : "programs"}{search && ` matching “${search}”`}
-  </p>
+<Layout title="Programs · Moneta">
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h1 class="text-2xl font-semibold tracking-tight">Programs</h1>
+      <p class="max-w-xl text-muted-foreground">
+        {all.length} programs, {shipped} with approved ships. Select one to see its ships, people and money.
+      </p>
+    </div>
+    <form id="find" class="flex w-full flex-wrap gap-2 sm:w-auto" role="search">
+      {status && <input type="hidden" name="status" value={status} />}
+      <div class="flex w-full gap-2 sm:w-auto">
+        <input type="search" name="q" value={search} aria-label="Search programs by name or description" placeholder="Name or topic" class="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 sm:w-56 sm:flex-none" />
+        <button class="h-8 cursor-pointer rounded-md bg-primary px-3 font-medium text-primary-foreground">Search</button>
+      </div>
+      <div class="flex w-full gap-2 sm:w-auto">
+        <select name="sort" aria-label="Sort programs by" class="h-8 min-w-0 flex-1 cursor-pointer rounded-md border border-input bg-background px-2 sm:flex-none">
+          {orders.map(([id, label]) => <option value={id} selected={id === sort}>{label}</option>)}
+        </select>
+        <a class="h-8 shrink-0 rounded-md border px-3 leading-8" href="/export/programs.csv" download>Download CSV</a>
+      </div>
+    </form>
+  </div>
 
-  <Segmented options={filters} active={status} href={link} />
+  <Tabs class="mt-4 mb-2" options={filters} active={status} href={(id) => address({ status: id, page: "" })} />
 
   {
-    programs.length === 0 ? (
-      <p class="text-muted-foreground">No programs found.</p>
+    search && (
+      <p class="mb-2 text-xs text-muted-foreground">
+        {sorted.length} matching “{search}”.{" "}
+        <a class="underline underline-offset-4 hover:text-foreground" href={address({ q: "", page: "" })}>Clear search</a>
+      </p>
+    )
+  }
+
+  {
+    shown.length === 0 ? (
+      <p class="py-6 text-muted-foreground">
+        No programs here match.{" "}
+        {status && found.length > 0 && (
+          <a class="underline underline-offset-4 hover:text-foreground" href={address({ status: "", page: "" })}>Show all {found.length} that match.</a>
+        )}{" "}
+        {search && (
+          <a class="underline underline-offset-4 hover:text-foreground" href={`/ships?q=${encodeURIComponent(search)}`}>Search ships for “{search}” instead.</a>
+        )}
+      </p>
     ) : (
-      <Panel>
-        <ProgramsTable programs={programs} />
-      </Panel>
+      <div class="show-sorted" data-sort={sort}>
+        <ProgramTable programs={shown} trends={trends} sort={{ key: sort, href: (key) => address({ sort: key, page: "" }) }} />
+      </div>
+    )
+  }
+
+  {
+    pages > 1 && (
+      <nav class="mt-4 flex items-center justify-between text-muted-foreground" aria-label="Pages">
+        {page > 1 ? <a class="rounded-md border px-3 py-1.5 hover:text-foreground" href={address({ page: String(page - 1) })}>← Previous</a> : <span />}
+        <span>Page {page} of {pages}</span>
+        {page < pages ? <a class="rounded-md border px-3 py-1.5 hover:text-foreground" href={address({ page: String(page + 1) })}>Next →</a> : <span />}
+      </nav>
     )
   }
 </Layout>
+
+<script>
+  // Choosing another order applies it at once. Without script, the Search button does.
+  document.querySelector<HTMLSelectElement>("#find select")?.addEventListener("change", (event) => {
+    (event.target as HTMLSelectElement).form!.requestSubmit();
+  });
+</script>

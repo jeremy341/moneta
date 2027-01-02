@@ -1,0 +1,16 @@
+---
+import type { ProgramRow } from "@moneta/db";
+import { dollars } from "../../lib/format";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+---
+
+<div class="mt-6 max-w-2xl text-muted-foreground">
+  <p>No public HCB organization matches {program.name} by name, so there is no ledger to show here.</p>
+  {program.budgetCents !== null && (
+    <p class="mt-2">From approved hours alone, it would cost about {dollars(program.budgetCents)} at $8.50 an hour. That is an estimate.</p>
+  )}
+</div>

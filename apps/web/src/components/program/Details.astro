@@ -1,0 +1,141 @@
+---
+import { programEvents, programOrg, programStatsRow, sourceStatus, type ProgramRow } from "@moneta/db";
+import { decimal, dollars, num } from "../../lib/format";
+import Section from "../Section.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const [org, stats, events, sources] = await Promise.all([
+  programOrg(program.id),
+  programStatsRow(program.id),
+  programEvents(program.id),
+  sourceStatus(),
+]);
+const catalog = program.catalog;
+const readAt = (source: string) => {
+  const found = sources.find((s) => s.source === source);
+  return found ? `read ${found.at.toISOString().slice(0, 10)}` : undefined;
+};
+
+type Field = [string, string | number | null | undefined, string?];
+const groups: { title: string; source: string; url: string; note?: string; fields: Field[] }[] = [
+  {
+    title: "Ships API",
+    source: "ships",
+    url: "https://ships.hackclub.com",
+    fields: [
+      ["ID", program.shipsId],
+      ["Approved ships", program.ships],
+      ["Approved hours", program.hours === null ? null : decimal(program.hours)],
+      ["Shippers", program.shippers],
+      ["Countries", program.countries],
+      ["GitHub stars", stats?.stars],
+      ["First approval", program.firstApproved],
+      ["Latest approval", program.lastApproved],
+    ],
+  },
+  {
+    title: "YSWS Catalog",
+    source: "catalog",
+    url: "https://ysws.hackclub.com",
+    fields: [
+      ["Status", program.status],
+      ["Listed under", catalog?.section],
+      ["Opens", program.opens],
+      ["Deadline", program.deadline],
+      ["Ended", program.endsAt],
+      ["Sign-ups", catalog?.participants],
+      ["Website", program.website, program.website ?? undefined],
+      ["Slack channel", program.slackChannel, program.slackUrl ?? undefined],
+    ],
+  },
+  {
+    title: "HCB organization",
+    source: "hcb",
+    url: org ? `https://hcb.hackclub.com/${org.slug}` : "https://hcb.hackclub.com",
+    note: org ? "Matched to this program by its name" : "No public organization matches by name",
+    fields: org
+      ? [
+          ["Name", org.name],
+          ["Address", org.slug, `https://hcb.hackclub.com/${org.slug}`],
+          ["ID", org.id],
+          ["Kind", org.info?.category?.replaceAll("_", " ")],
+          ["Created", org.info?.createdAt],
+          ["Frozen", org.info ? (org.info.frozen ? "yes" : "no") : null],
+          ["Balance", dollars(org.balanceCents)],
+          ["Total raised", dollars(org.raisedCents)],
+          ["HCB fee owed", dollars(org.info?.feeBalanceCents)],
+          ["On its way in", dollars(org.info?.incomingCents)],
+          ["Website", org.info?.website, org.info?.website ?? undefined],
+          ["Donation page", org.info?.donationLink ? "open" : null, org.info?.donationLink ?? undefined],
+        ]
+      : [],
+  },
+  {
+    title: "Events",
+    source: "events",
+    url: "https://events.hackclub.com",
+    fields: [["Linked events", num(events.length)]],
+  },
+];
+const lists = [
+  ["How to take part", catalog?.steps ?? []],
+  ["Also worth knowing", catalog?.details ?? []],
+  ["Requirements", catalog?.requirements ?? []],
+] as const;
+---
+
+{
+  (catalog?.about || program.description) && (
+    <Section title="About" note="From the YSWS Catalog">
+      <p class="max-w-3xl">{catalog?.about ?? program.description}</p>
+    </Section>
+  )
+}
+{
+  lists.some(([, items]) => items.length > 0) && (
+    <div class="grid gap-x-10 lg:grid-cols-2">
+      {lists.map(
+        ([title, items]) =>
+          items.length > 0 && (
+            <Section title={title}>
+              <ul class="list-disc space-y-1 pl-5">
+                {items.map((item) => <li>{item}</li>)}
+              </ul>
+            </Section>
+          ),
+      )}
+    </div>
+  )
+}
+
+<div class="grid gap-x-10 lg:grid-cols-2">
+  {groups.map((group) => (
+    <Section title={group.title} note={[group.note, readAt(group.source)].filter(Boolean).join(", ")} href={group.url} action="Source">
+      {group.fields.length === 0 ? (
+        <p class="text-muted-foreground">Nothing to show.</p>
+      ) : (
+        <dl>
+          {group.fields.map(([name, value, href]) => (
+            <div class="flex justify-between gap-6 border-b border-border/60 py-1.5">
+              <dt class="text-muted-foreground">{name}</dt>
+              <dd class="min-w-0 truncate text-right tabular-nums">
+                {value === null || value === undefined || value === "" ? "-" : href ? <a class="underline underline-offset-4" href={href} rel="noreferrer">{value}</a> : value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </Section>
+  ))}
+</div>
+
+<Section title="Take the data">
+  <p class="flex flex-wrap gap-4">
+    <a class="underline underline-offset-4" href={`/export/programs/${program.slug}.csv`}>Monthly figures (CSV)</a>
+    {program.orgSlug && <a class="underline underline-offset-4" href={`/export/transactions.csv?program=${program.slug}`}>Transactions (CSV)</a>}
+    <a class="underline underline-offset-4" href="/export/programs.csv">All programs (CSV)</a>
+  </p>
+</Section>

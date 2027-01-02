@@ -1,0 +1,155 @@
+---
+import { programLedger, type ProgramRow } from "@moneta/db";
+import { monthName, monthRange } from "../../lib/dates";
+import { compactDollars, dollars, flow, money, num, percent, typeName } from "../../lib/format";
+import { MONEY_OUT, OTHER, SERIES } from "../../lib/palette";
+import { add, ratio } from "../../lib/program";
+import BarList from "../BarList.astro";
+import Columns from "../charts-ssr/Columns.astro";
+import Figures from "../Figures.astro";
+import Section from "../Section.astro";
+import { MoneyFlow } from "../viz/money-flow";
+import NoOrg from "./NoOrg.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const ledger = program.orgSlug ? await programLedger(program.id) : [];
+const months = monthRange(ledger.map((t) => `${t.date.slice(0, 7)}-01`));
+const labels = months.map(monthName);
+const inMonth = (rows: typeof ledger, month: string) => rows.filter((t) => t.date.startsWith(month.slice(0, 7)));
+const amounts = (rows: typeof ledger) => add(rows.map((t) => Math.abs(t.amountCents)));
+
+const outLines = ledger.filter((t) => t.amountCents < 0);
+const inLines = ledger.filter((t) => t.amountCents > 0);
+const types = [...new Set(ledger.map((t) => t.type))]
+  .map((type) => {
+    const mine = ledger.filter((t) => t.type === type);
+    const out = mine.filter((t) => t.amountCents < 0);
+    const into = mine.filter((t) => t.amountCents > 0);
+    return { type, lines: mine.length, in: amounts(into), out: amounts(out), average: mine.length ? amounts(mine) / mine.length : 0 };
+  })
+  .sort((a, b) => b.out + b.in - (a.out + a.in));
+
+const topOut = [...types].filter((t) => t.out > 0).sort((a, b) => b.out - a.out).slice(0, 4);
+const outSeries = [
+  ...topOut.map((t, i) => ({
+    name: typeName(t.type),
+    color: SERIES[i]!,
+    values: months.map((m) => amounts(inMonth(outLines.filter((l) => l.type === t.type), m))),
+  })),
+  { name: "Everything else", color: OTHER, values: months.map((m) => amounts(inMonth(outLines.filter((l) => !topOut.some((t) => t.type === l.type)), m))) },
+].filter((s) => s.values.some(Boolean));
+
+const cards = outLines.filter((t) => t.type === "card_charge");
+const grants = outLines.filter((t) => t.type === "card_grant" || (t.type === "transfer" && false));
+
+const SIZES = [
+  ["under $10", 1_000],
+  ["$10 to $50", 5_000],
+  ["$50 to $100", 10_000],
+  ["$100 to $500", 50_000],
+  ["$500 to $2,000", 200_000],
+  ["$2,000 and up", Infinity],
+] as const;
+const sizes = SIZES.map((_, i) => outLines.filter((t) => SIZES.findIndex(([, max]) => -t.amountCents < max) === i).length);
+
+// Lines where HCB says a receipt is needed or has one.
+const receipted = outLines.filter((t) => t.receiptMissing || (t.receipts ?? 0) > 0);
+const missing = receipted.filter((t) => t.receiptMissing).length;
+const biggest = (rows: typeof ledger) => [...rows].sort((a, b) => Math.abs(b.amountCents) - Math.abs(a.amountCents)).slice(0, 8);
+---
+
+{
+  !program.orgSlug || ledger.length === 0 ? (
+    <NoOrg program={program} />
+  ) : (
+    <>
+      <Figures
+        class="mt-6"
+        items={[
+          { title: "Ledger lines", value: num(ledger.length) },
+          { title: "Payments out", value: num(outLines.length) },
+          { title: "Average payment", value: money(Math.round(ratio(amounts(outLines), outLines.length) ?? 0)) },
+          { title: "Payments in", value: num(inLines.length) },
+          { title: "Card charges", value: dollars(amounts(cards)), note: `${num(cards.length)} charges` },
+          { title: "Card grants", value: dollars(amounts(grants)), note: `${num(grants.length)} grants` },
+          { title: "Receipts missing", value: percent(ratio(missing, receipted.length)), note: `${num(missing)} of ${num(receipted.length)}` },
+          { title: "First line", value: ledger[0]!.date, note: `last ${ledger.at(-1)!.date}` },
+        ]}
+      />
+      <Section title="Where the money came from and went" note="By HCB transaction kind">
+        <MoneyFlow client:visible heading={false} {...flow(types, program.name)} />
+      </Section>
+      <Section title="Money out by kind, per month">
+        <Columns labels={labels} series={outSeries} format={dollars} axis={compactDollars} />
+      </Section>
+      <div class="grid gap-x-10 lg:grid-cols-2">
+        <Section title="Card charges per month">
+          <Columns labels={labels} height={180} format={dollars} axis={compactDollars} series={[{ name: "Card charges", color: MONEY_OUT, values: months.map((m) => amounts(inMonth(cards, m))) }]} />
+        </Section>
+        <Section title="Card grants per month">
+          <Columns labels={labels} height={180} format={dollars} axis={compactDollars} series={[{ name: "Card grants", color: SERIES[3], values: months.map((m) => amounts(inMonth(grants, m))) }]} />
+        </Section>
+        <Section title="Size of payments" note="How many payments out fall in each range">
+          <BarList rows={SIZES.map(([name], i) => ({ name, value: sizes[i]!, text: num(sizes[i]), color: MONEY_OUT }))} />
+        </Section>
+        <Section title="Lines per month">
+          <Columns
+            labels={labels}
+            height={180}
+            mode="group"
+            series={[
+              { name: "In", color: "#4ac26b", values: months.map((m) => inMonth(inLines, m).length) },
+              { name: "Out", color: MONEY_OUT, values: months.map((m) => inMonth(outLines, m).length) },
+            ]}
+          />
+        </Section>
+      </div>
+      <Section title="Every kind">
+        <div class="overflow-x-auto">
+          <table class="w-full tabular-nums">
+            <thead class="text-xs text-muted-foreground">
+              <tr class="border-b">
+                <th class="py-2 text-left font-normal">Kind</th>
+                <th class="px-3 py-2 text-right font-normal">Lines</th>
+                <th class="px-3 py-2 text-right font-normal">In</th>
+                <th class="px-3 py-2 text-right font-normal">Out</th>
+                <th class="px-3 py-2 text-right font-normal max-sm:hidden">Share of money out</th>
+                <th class="py-2 pl-3 text-right font-normal max-sm:hidden">Average size</th>
+              </tr>
+            </thead>
+            <tbody>
+              {types.map((t) => (
+                <tr class="border-b border-border/60">
+                  <td class="py-1.5"><a class="underline-offset-4 hover:underline" href={`?tab=transactions&type=${t.type}`}>{typeName(t.type)}</a></td>
+                  <td class="px-3 py-1.5 text-right">{num(t.lines)}</td>
+                  <td class="px-3 py-1.5 text-right">{dollars(t.in)}</td>
+                  <td class="px-3 py-1.5 text-right">{dollars(t.out)}</td>
+                  <td class="px-3 py-1.5 text-right max-sm:hidden">{percent(ratio(t.out, amounts(outLines)))}</td>
+                  <td class="py-1.5 pl-3 text-right max-sm:hidden">{money(Math.round(t.average))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+      <div class="grid gap-x-10 lg:grid-cols-2">
+        {([["Biggest amounts out", outLines], ["Biggest amounts in", inLines]] as const).map(([title, rows]) => (
+          <Section title={title}>
+            <ul class="tabular-nums">
+              {biggest(rows).map((t) => (
+                <li class="flex justify-between gap-3 border-b border-border/60 py-1.5">
+                  <span class="text-muted-foreground">{t.date}</span>
+                  <span class="min-w-0 flex-1 truncate">{typeName(t.type)}</span>
+                  <span class={t.amountCents > 0 ? "text-money-in" : "text-money-out"}>{money(t.amountCents)}</span>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        ))}
+      </div>
+    </>
+  )
+}

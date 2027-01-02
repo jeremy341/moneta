@@ -1,0 +1,82 @@
+---
+import { budgetCents, programCountryRows, programEvents, type ProgramRow } from "@moneta/db";
+import { monthName } from "../../lib/dates";
+import { compactDollars, dollars, num } from "../../lib/format";
+import { countryName } from "../../lib/geo";
+import { MONEY_OUT, OTHER, SERIES } from "../../lib/palette";
+import { bars, programMonthly } from "../../lib/program";
+import BarList from "../BarList.astro";
+import Columns from "../charts-ssr/Columns.astro";
+import Events from "../Events.astro";
+import Section from "../Section.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const [{ months, rows, detail }, countries, events] = await Promise.all([
+  programMonthly(program),
+  programCountryRows(program.id),
+  programEvents(program.id),
+]);
+const labels = months.map(monthName);
+const markers = [
+  ...(program.opens ? [{ date: program.opens, label: "Opened" }] : []),
+  ...(program.deadline ? [{ date: program.deadline, label: "Deadline" }] : []),
+  ...events.map((e) => ({ date: e.startsAt.toISOString().slice(0, 10), label: e.title })),
+]
+  .map((m) => ({ index: months.indexOf(`${m.date.slice(0, 7)}-01`), label: `${m.label} (${m.date})` }))
+  .filter((m) => m.index >= 0);
+const named = countries.filter((c) => c.code !== "ZZ" && c.code !== "??");
+---
+
+<Section title="Ships per month" note="Dots mark the opening, the deadline and events" href="?tab=activity" action="Activity">
+  <Columns labels={labels} series={[{ name: "Ships", color: SERIES[0], values: rows.map((r) => r.ships) }]} markers={markers} />
+</Section>
+
+<div class="grid gap-x-10 lg:grid-cols-2">
+  <Section title="Shippers per month" href="?tab=shippers" action="Shippers">
+    <Columns labels={labels} series={[{ name: "Shippers", color: SERIES[3], values: rows.map((r) => r.shippers) }]} height={180} />
+  </Section>
+  <Section title="Approved hours per month" href="?tab=hours" action="Hours">
+    <Columns labels={labels} series={[{ name: "Approved hours", color: SERIES[2], values: rows.map((r) => r.hours) }]} height={180} />
+  </Section>
+  <Section title="Top countries" href="?tab=countries" action="All countries">
+    <BarList
+      rows={named.slice(0, 8).map((c) => ({
+        name: countryName(c.code),
+        value: c.ships,
+        text: num(c.ships),
+        href: `/countries/${c.code.toLowerCase()}`,
+      }))}
+    />
+  </Section>
+  <Section title="What was built" note="Guessed from project names and descriptions" href="?tab=projects" action="Projects">
+    <BarList rows={bars(detail?.topics ?? {}, program.ships ?? 0).slice(0, 8)} />
+  </Section>
+</div>
+
+{
+  program.orgSlug && (
+    <Section title="Work against money" note="That month's approved hours × $8.50 (estimate), next to what left the HCB organization" href="?tab=money" action="Money">
+      <Columns
+        labels={labels}
+        mode="group"
+        format={dollars}
+        axis={compactDollars}
+        series={[
+          { name: "Budget estimate from hours", color: OTHER, values: rows.map((r) => budgetCents(r.hours)) },
+          { name: "HCB money out (actual)", color: MONEY_OUT, values: rows.map((r) => r.moneyOut) },
+        ]}
+      />
+    </Section>
+  )
+}
+
+{
+  events.length > 0 && (
+    <Section title="Latest events" href="?tab=events" action={`All ${events.length}`}>
+      <Events events={events.slice(0, 5).map((e) => ({ title: e.title, startsAt: e.startsAt }))} />
+    </Section>
+  )
+}

@@ -1,0 +1,106 @@
+---
+import { dailyShips, type ProgramRow } from "@moneta/db";
+import { localDate, monthName } from "../../lib/dates";
+import { decimal, dollars, num, percent } from "../../lib/format";
+import { SERIES } from "../../lib/palette";
+import { add, cumulative, median, programMonthly } from "../../lib/program";
+import Calendar from "../charts-ssr/Calendar.astro";
+import Columns from "../charts-ssr/Columns.astro";
+import Lines from "../charts-ssr/Lines.astro";
+import BarList from "../BarList.astro";
+import Figures from "../Figures.astro";
+import Section from "../Section.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const [{ months, rows }, days] = await Promise.all([programMonthly(program), dailyShips(program.id)]);
+const labels = months.map(monthName);
+
+const busiest = [...days].sort((a, b) => b.ships - a.ships);
+const topMonth = [...rows].sort((a, b) => b.ships - a.ships)[0];
+const span =
+  days.length > 0 ? Math.round((localDate(days.at(-1)!.date).getTime() - localDate(days[0]!.date).getTime()) / 86_400_000) + 1 : 0;
+
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const weekday = WEEKDAYS.map(() => 0);
+for (const d of days) weekday[(localDate(d.date).getDay() + 6) % 7]! += d.ships;
+const total = add(days.map((d) => d.ships));
+// Reviews are often done in batches, which the time charts would otherwise pass off as bursts of work.
+const inBusiest = add(busiest.slice(0, 5).map((d) => d.ships)) / (total || 1);
+---
+
+<Figures
+  class="mt-6"
+  items={[
+    { title: "Busiest month", value: num(topMonth?.ships), note: topMonth && monthName(topMonth.month) },
+    { title: "Busiest day", value: num(busiest[0]?.ships), note: busiest[0]?.date },
+    { title: "Days with approvals", value: num(days.length), note: span ? `of ${num(span)} days` : undefined },
+    { title: "Ships on such a day", value: decimal(median(days.map((d) => d.ships))), note: "median" },
+  ]}
+/>
+
+<Section
+  title="Ships per month"
+  note={`Counted by approval date${days.length > 20 ? `. The five busiest days hold ${percent(inBusiest)} of all ships, so a tall month can be one batch of reviews` : ""}`}
+>
+  <Columns labels={labels} series={[{ name: "Ships", color: SERIES[0], values: rows.map((r) => r.ships) }]} />
+</Section>
+<Section title="Ships so far" note="Running total of approved ships">
+  <Lines labels={labels} series={[{ name: "Ships", color: SERIES[0], values: cumulative(rows.map((r) => r.ships)) }]} />
+</Section>
+<Section title="Approved ships by day">
+  <Calendar days={days.map((d) => ({ date: d.date, value: d.ships }))} />
+</Section>
+<div class="grid gap-x-10 lg:grid-cols-2">
+  <Section title="Day of the week" note="The day a ship was approved, which is when review happened">
+    <BarList
+      rows={WEEKDAYS.map((name, i) => ({
+        name,
+        value: weekday[i]!,
+        text: `${num(weekday[i])} (${percent((weekday[i] ?? 0) / (total || 1))})`,
+      }))}
+    />
+  </Section>
+  <Section title="Busiest days">
+    <BarList
+      rows={busiest.slice(0, 7).map((d) => ({ name: d.date, value: d.ships, text: `${num(d.ships)} ships, ${num(d.hours)} h` }))}
+    />
+  </Section>
+</div>
+
+<Section title="Every month" note="Shippers are as Ships counts them" href={`/export/programs/${program.slug}.csv`} action="Download CSV">
+  <div class="max-h-[32rem] overflow-auto">
+    <table class="w-full tabular-nums">
+      <thead class="sticky top-0 bg-background text-xs text-muted-foreground">
+        <tr class="border-b">
+          <th class="py-2 text-left font-normal">Month</th>
+          <th class="px-3 py-2 text-right font-normal">Ships</th>
+          <th class="px-3 py-2 text-right font-normal">Hours</th>
+          <th class="px-3 py-2 text-right font-normal max-sm:hidden">Hours per ship</th>
+          <th class="px-3 py-2 text-right font-normal">Shippers</th>
+          <th class="px-3 py-2 text-right font-normal max-md:hidden">Countries</th>
+          <th class="px-3 py-2 text-right font-normal max-md:hidden">Stars</th>
+          {program.orgSlug && <th class="px-3 py-2 text-right font-normal max-lg:hidden">Money in</th>}
+          {program.orgSlug && <th class="py-2 pl-3 text-right font-normal max-lg:hidden">Money out</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {[...rows].reverse().map((r) => (
+          <tr class="border-b border-border/60">
+            <td class="py-1.5 whitespace-nowrap">{monthName(r.month)}</td>
+            <td class="px-3 py-1.5 text-right">{num(r.ships)}</td>
+            <td class="px-3 py-1.5 text-right">{num(r.hours)}</td>
+            <td class="px-3 py-1.5 text-right max-sm:hidden">{decimal(r.ships ? r.hours / r.ships : null)}</td>
+            <td class="px-3 py-1.5 text-right">{num(r.shippers)}</td>
+            <td class="px-3 py-1.5 text-right max-md:hidden">{num(r.countries)}</td>
+            <td class="px-3 py-1.5 text-right max-md:hidden">{num(r.stars)}</td>
+            {program.orgSlug && <td class="px-3 py-1.5 text-right max-lg:hidden">{dollars(r.moneyIn)}</td>}
+            {program.orgSlug && <td class="py-1.5 pl-3 text-right max-lg:hidden">{dollars(r.moneyOut)}</td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</Section>

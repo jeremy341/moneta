@@ -1,0 +1,102 @@
+---
+import { allProgramStats, listCoverage, type ProgramRow } from "@moneta/db";
+import { monthName } from "../../lib/dates";
+import { decimal, num, percent } from "../../lib/format";
+import { OTHER, SERIES } from "../../lib/palette";
+import { add, cumulative, programMonthly, ratio, shares } from "../../lib/program";
+import AuthorsNote from "../AuthorsNote.astro";
+import Columns from "../charts-ssr/Columns.astro";
+import Lines from "../charts-ssr/Lines.astro";
+import Figures from "../Figures.astro";
+import Section from "../Section.astro";
+import TopShippers from "../TopShippers.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const [{ months, rows, detail }, everyStat, named] = await Promise.all([programMonthly(program), allProgramStats(), listCoverage(program.id)]);
+const rough = named !== null && named < 0.5;
+/** A share of people, left out where most of them are guesses. */
+const people = (share: number | null) => (rough ? { value: "-", note: "too few authors named" } : { value: percent(share), note: "approximate" });
+const labels = months.map(monthName);
+
+const ships = detail?.shipsPerShipper ?? [];
+const programsEach = detail?.programsPerShipper ?? [];
+const everywhere = [0, 1, 2, 3, 4].map((i) => add(everyStat.map((s) => s.detail?.programsPerShipper[i] ?? 0)));
+const newHere = add(rows.map((r) => r.newToHackClub));
+const elsewhere = add(rows.map((r) => r.fromElsewhere));
+const participants = program.catalog?.participants ?? null;
+const GROUPS = ["1", "2", "3", "4", "5 or more"];
+---
+
+<Figures
+  class="mt-6"
+  items={[
+    { title: "Shippers", value: num(program.shippers), note: "as Ships counts them" },
+    { title: "Ships per shipper", value: decimal(ratio(program.ships, program.shippers)) },
+    { title: "Hours per shipper", value: decimal(ratio(program.hours, program.shippers)) },
+    { title: "Shipped more than once", ...people(ratio(add(ships.slice(1)), add(ships))) },
+    { title: "First ever ship was here", ...people(ratio(newHere, newHere + elsewhere)) },
+    { title: "Shipped elsewhere too", ...people(ratio(add(programsEach.slice(1)), add(programsEach))) },
+    { title: "Sign-ups", value: num(participants), note: participants === null ? "not in the catalog" : "from the catalog" },
+    {
+      title: "Sign-ups who shipped",
+      value: participants && program.shippers !== null && program.shippers <= participants ? percent(program.shippers / participants) : "-",
+      note: "catalog and Ships",
+    },
+  ]}
+/>
+
+{rough && <AuthorsNote named={named} />}
+
+<Section title="Top shippers" note={`The 10 with the most approved hours in ${program.name}`}>
+  <TopShippers scope="program" id={program.shipsId ?? ""} />
+</Section>
+<Section title="Shippers per month" note="People with an approved ship that month, as Ships counts them">
+  <Columns labels={labels} series={[{ name: "Shippers", color: SERIES[3], values: rows.map((r) => r.shippers) }]} />
+</Section>
+
+<Section title="New to Hack Club, or not" note="Approximate. Counted in the month of a shipper's first ship here.">
+  <div class="grid gap-8 lg:grid-cols-2">
+    {(["stack", "share"] as const).map((mode) => (
+      <Columns
+        labels={labels}
+        mode={mode}
+        series={[
+          { name: "First ever ship", color: SERIES[2], values: rows.map((r) => r.newToHackClub) },
+          { name: "Shipped elsewhere before", color: SERIES[0], values: rows.map((r) => r.fromElsewhere) },
+        ]}
+      />
+    ))}
+  </div>
+</Section>
+
+<Section title="Shippers who joined so far" note="Approximate. Running total of first ships here.">
+  <Lines
+    labels={labels}
+    series={[
+      { name: "All", color: SERIES[3], values: cumulative(rows.map((r) => r.newToHackClub + r.fromElsewhere)) },
+      { name: "New to Hack Club", color: SERIES[2], values: cumulative(rows.map((r) => r.newToHackClub)) },
+    ]}
+  />
+</Section>
+
+<div class="grid gap-x-10 lg:grid-cols-2">
+  <Section title="Ships per shipper" note="Approximate. How many times one person shipped here.">
+    <Columns labels={GROUPS} height={180} series={[{ name: "Shippers", color: SERIES[0], values: ships }]} />
+  </Section>
+  <Section title="Programs per shipper" note="Approximate. How many programs these shippers shipped to, against all shippers.">
+    <Columns
+      labels={GROUPS}
+      height={180}
+      mode="group"
+      format={(n) => `${n.toFixed(1)}%`}
+      axis={(n) => `${Math.round(n)}%`}
+      series={[
+        { name: program.name, color: SERIES[0], values: shares(programsEach) },
+        { name: "All programs", color: OTHER, values: shares(everywhere) },
+      ]}
+    />
+  </Section>
+</div>

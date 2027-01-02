@@ -1,0 +1,86 @@
+---
+import { allProgramStats, type ProgramRow } from "@moneta/db";
+import { monthName } from "../../lib/dates";
+import { decimal, num, percent } from "../../lib/format";
+import { OTHER, SERIES } from "../../lib/palette";
+import { add, bars, cumulative, merge, programMonthly, ratio, shares } from "../../lib/program";
+import BarList from "../BarList.astro";
+import Columns from "../charts-ssr/Columns.astro";
+import Lines from "../charts-ssr/Lines.astro";
+import Figures from "../Figures.astro";
+import Section from "../Section.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const [{ months, rows, stats, detail }, everyStat] = await Promise.all([programMonthly(program), allProgramStats()]);
+const labels = months.map(monthName);
+const ships = program.ships ?? 0;
+
+const topics = detail?.topics ?? {};
+const allTopics = merge(everyStat.map((s) => s.detail?.topics ?? {}));
+const names = Object.keys(allTopics).sort((a, b) => (topics[b] ?? 0) - (topics[a] ?? 0));
+const platformShips = add(everyStat.map((s) => add(s.hourBuckets)));
+const STARS = ["0", "1", "2 to 4", "5 to 9", "10 to 49", "50 and up"];
+const allStars = STARS.map((_, i) => add(everyStat.map((s) => s.detail?.starBuckets[i] ?? 0)));
+const noDemo = detail?.demoHosts["no demo link"] ?? 0;
+---
+
+<Figures
+  class="mt-6"
+  items={[
+    { title: "Projects shipped", value: num(program.ships) },
+    { title: "GitHub stars", value: num(program.stars) },
+    { title: "Stars per ship", value: decimal(ratio(program.stars, program.ships)) },
+    { title: "Ships with no star", value: percent(ratio(detail?.starBuckets[0] ?? null, ships)) },
+    { title: "With a demo link", value: percent(detail ? ratio(ships - noDemo, ships) : null) },
+    { title: "Code on GitHub", value: percent(ratio(stats?.codeHosts["github.com"] ?? 0, ships)) },
+  ]}
+/>
+
+<Section title="What was built" note="Share of ships whose name or description mentions it. Guessed from words, so read it as a rough picture.">
+  <Columns
+    categories
+    labels={names}
+    mode="group"
+    format={(n) => `${n.toFixed(1)}%`}
+    axis={(n) => `${Math.round(n)}%`}
+    series={[
+      { name: program.name, color: SERIES[0], values: names.map((n) => (ships ? ((topics[n] ?? 0) / ships) * 100 : 0)) },
+      { name: "All programs", color: OTHER, values: names.map((n) => (platformShips ? ((allTopics[n] ?? 0) / platformShips) * 100 : 0)) },
+    ]}
+  />
+  <div class="mt-6">
+    <BarList rows={bars(topics, ships)} />
+  </div>
+</Section>
+
+<div class="grid gap-x-10 lg:grid-cols-2">
+  <Section title="Where demos live">
+    <BarList rows={bars(detail?.demoHosts ?? {}, ships)} />
+  </Section>
+  <Section title="Where the code lives">
+    <BarList rows={bars(stats?.codeHosts ?? {}, ships)} />
+  </Section>
+</div>
+
+<Section title="GitHub stars per project" note="Share of ships in each group, here and in all programs">
+  <Columns
+    categories
+    labels={STARS}
+    mode="group"
+    format={(n) => `${n.toFixed(1)}%`}
+    axis={(n) => `${Math.round(n)}%`}
+    series={[
+      { name: program.name, color: SERIES[3], values: shares(detail?.starBuckets ?? []) },
+      { name: "All programs", color: OTHER, values: shares(allStars) },
+    ]}
+  />
+</Section>
+<Section title="Stars by the month a project was approved" note="Today's star counts">
+  <div class="grid gap-8 lg:grid-cols-2">
+    <Columns labels={labels} height={180} series={[{ name: "Stars", color: SERIES[3], values: rows.map((r) => r.stars) }]} />
+    <Lines labels={labels} height={180} series={[{ name: "Stars so far", color: SERIES[3], values: cumulative(rows.map((r) => r.stars)) }]} />
+  </div>
+</Section>

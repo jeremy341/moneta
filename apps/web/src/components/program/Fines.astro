@@ -1,0 +1,67 @@
+---
+import { finesList, type ProgramRow } from "@moneta/db";
+import { monthName, monthRange } from "../../lib/dates";
+import { compactDollars, dollars, money, num } from "../../lib/format";
+import { MONEY_IN, MONEY_OUT } from "../../lib/palette";
+import { add, cumulative, ratio } from "../../lib/program";
+import Columns from "../charts-ssr/Columns.astro";
+import Lines from "../charts-ssr/Lines.astro";
+import Figures from "../Figures.astro";
+import Section from "../Section.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const fines = await finesList(program.id);
+const months = monthRange(fines.map((f) => `${f.date.slice(0, 7)}-01`));
+const per = (month: string, pick: (cents: number) => number) =>
+  add(fines.filter((f) => f.date.startsWith(month.slice(0, 7))).map((f) => pick(f.amountCents)));
+const charged = months.map((m) => per(m, (c) => Math.max(c, 0)));
+const returned = months.map((m) => per(m, (c) => Math.max(-c, 0)));
+---
+
+{
+  fines.length === 0 ? (
+    <p class="mt-6 text-muted-foreground">No fines are recorded against this program.</p>
+  ) : (
+    <>
+      <p class="mt-4 text-xs text-muted-foreground">From the HCB fines ledger, as the Ships API publishes it. A minus amount was given back.</p>
+      <Figures
+        class="mt-4"
+        items={[
+          { title: "Charged", value: dollars(add(charged)), note: "actual" },
+          { title: "Given back", value: dollars(add(returned)), note: "actual" },
+          { title: "Net", value: dollars(program.fineCents), note: "actual" },
+          { title: "Lines", value: num(fines.length) },
+          { title: "Net per ship", value: money(Math.round(ratio(program.fineCents, program.ships) ?? 0)) },
+        ]}
+      />
+      <Section title="Fines per month">
+        <Columns
+          labels={months.map(monthName)}
+          mode="group"
+          format={dollars}
+          axis={compactDollars}
+          series={[
+            { name: "Charged", color: MONEY_OUT, values: charged },
+            { name: "Given back", color: MONEY_IN, values: returned },
+          ]}
+        />
+      </Section>
+      <Section title="Net so far">
+        <Lines labels={months.map(monthName)} format={dollars} axis={compactDollars} series={[{ name: "Net fines", color: MONEY_OUT, values: cumulative(charged.map((c, i) => c - returned[i]!)) }]} />
+      </Section>
+      <Section title="Every line">
+        <ul class="max-h-[32rem] overflow-auto tabular-nums">
+          {fines.map((f) => (
+            <li class="flex justify-between border-b border-border/60 py-1.5">
+              <span class="text-muted-foreground">{f.date}</span>
+              <span>{money(f.amountCents)}</span>
+            </li>
+          ))}
+        </ul>
+      </Section>
+    </>
+  )
+}

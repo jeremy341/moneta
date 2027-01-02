@@ -1,212 +1,164 @@
 ---
-import {
-  getProgram,
-  moneyByType,
-  programEvents,
-  rateHistory,
-  recentTransactions,
-  shop,
-  weeklyActivity,
-  weeklyMoney,
-} from "@moneta/db";
-import BarList from "../../components/BarList.astro";
-import Events from "../../components/Events.astro";
-import Panel from "../../components/Panel.astro";
-import Stats from "../../components/Stats.astro";
-import { MoneyTable, TransactionsTable } from "../../components/tables";
-import { ActivityChart } from "../../components/viz/activity-chart";
-import { MoneyChart } from "../../components/viz/money-chart";
-import { MoneyFlow } from "../../components/viz/money-flow";
-import { RateChart } from "../../components/viz/rate-chart";
+import { programRows, type ProgramRow } from "@moneta/db";
+import Figures from "../../components/Figures.astro";
+import Activity from "../../components/program/Activity.astro";
+import Countries from "../../components/program/Countries.astro";
+import Details from "../../components/program/Details.astro";
+import Fines from "../../components/program/Fines.astro";
+import Hours from "../../components/program/Hours.astro";
+import Money from "../../components/program/Money.astro";
+import Movement from "../../components/program/Movement.astro";
+import Overview from "../../components/program/Overview.astro";
+import ProgramEvents from "../../components/program/ProgramEvents.astro";
+import Projects from "../../components/program/Projects.astro";
+import Regions from "../../components/program/Regions.astro";
+import Shippers from "../../components/program/Shippers.astro";
+import Spending from "../../components/program/Spending.astro";
+import Standing from "../../components/program/Standing.astro";
+import Transactions from "../../components/program/Transactions.astro";
+import Transfers from "../../components/program/Transfers.astro";
+import Tabs from "../../components/Tabs.astro";
 import Layout from "../../layouts/Layout.astro";
-import { dash, flow, money, num, total, typeName } from "../../lib/format";
+import { dollars, money, num } from "../../lib/format";
 
-const program = await getProgram(Astro.params.slug!);
-if (!program) return new Response("Program not found", { status: 404 });
+const programs = await programRows();
+const program = programs.find((p) => p.slug === Astro.params.slug);
+if (!program) return Astro.rewrite("/404");
 
 const views = [
-  ["overview", "Overview"],
-  ["money", "Money"],
-  ["activity", "Activity"],
-  ["transactions", "Transactions"],
-  ["rates", "Rates and shop"],
-  ["history", "History"],
+  ["overview", "Overview", Overview],
+  ["activity", "Activity", Activity],
+  ["hours", "Hours", Hours],
+  ["shippers", "Shippers", Shippers],
+  ["projects", "Projects", Projects],
+  ["regions", "Regions", Regions],
+  ["countries", "Countries", Countries],
+  ["movement", "Movement", Movement],
+  ["money", "Money", Money],
+  ["spending", "Spending", Spending],
+  ["transfers", "Transfers", Transfers],
+  ["transactions", "Transactions", Transactions],
+  ["fines", "Fines", Fines],
+  ["events", "Events", ProgramEvents],
+  ["ranking", "Ranking", Standing],
+  ["data", "All data", Details],
 ] as const;
+// One row of tabs. A tab shows its first view and keeps the related ones folded underneath, so
+// there is never a second row of tabs. Every ?tab= link still works and opens its fold.
+const tabs = [
+  { label: "Overview", ids: ["overview", "ranking", "data"] },
+  { label: "Activity", ids: ["activity", "hours", "events"] },
+  { label: "Projects", ids: ["projects"] },
+  { label: "Countries", ids: ["countries", "regions"] },
+  { label: "People", ids: ["shippers", "movement"] },
+  { label: "Money", ids: ["money", "spending", "transfers", "fines"] },
+  { label: "Transactions", ids: ["transactions"] },
+] as const;
+const FOLDED: Record<string, string> = {
+  ranking: "How it ranks",
+  data: "All data and download",
+  hours: "Approved hours",
+  events: "Events",
+  regions: "Regions and map",
+  movement: "Where people go next",
+  spending: "Spending",
+  transfers: "Transfers",
+  fines: "Fines",
+};
 const asked = Astro.url.searchParams.get("tab");
 const view = views.find(([id]) => id === asked)?.[0] ?? "overview";
+const tab = tabs.find((t) => (t.ids as readonly string[]).includes(view)) ?? tabs[0];
+const [Main, ...folds] = tab.ids.map((id) => {
+  const [, , Component] = views.find(([key]) => key === id)!;
+  return { id, Component };
+});
+// A tab with nothing in it is left out: money needs a matched HCB organization, or fines.
+const hasMoney = Boolean(program.orgSlug) || program.fineCents !== null;
+const shown = tabs.filter((t) => t === tab || (t.label === "Money" ? hasMoney : t.label === "Transactions" ? Boolean(program.orgSlug) : true));
+// Lands on the tabs, so changing tab doesn't mean scrolling past the top again.
+const to = (id: string) => `?tab=${id}#views`;
+const title = view === "overview" ? "" : `, ${FOLDED[view] ?? tab.label}`;
 
-const { id, money: m, activity } = program;
-const weeks = view === "overview" || view === "activity" ? await weeklyActivity(id) : [];
-const flows = view === "money" ? await weeklyMoney(id) : [];
-const byType = await moneyByType(id);
-const transactions = view === "transactions" ? await recentTransactions(id) : [];
-const rates = view === "rates" ? await rateHistory(id) : [];
-const items = view === "rates" ? await shop(id) : [];
-const events = view === "history" || view === "overview" ? await programEvents(id) : [];
-
-// The rate chart runs to the program's end, or to its last week of data.
-const rateEnd = view === "rates" ? (program.endsAt ?? (await weeklyActivity(id)).at(-1)?.week) : null;
-const ratePoints = rates.flatMap((r) => (r.validFrom === null ? [] : [{ date: r.validFrom, cents: r.centsPerHour }]));
-if (ratePoints.length && rateEnd && rateEnd > ratePoints.at(-1)!.date) {
-  ratePoints.push({ ...ratePoints.at(-1)!, date: rateEnd });
-}
-
-const split =
-  m.budget && m.payout && m.remainder && m.remainder.cents >= 0
-    ? { payout: m.payout.cents, remainder: m.remainder.cents }
-    : null;
-
-const raised = total(byType.map((t) => t.in));
-const spending = byType.filter((t) => t.out > 0).sort((a, b) => b.out - a.out);
+/** "#3 of 371" among programs that have the value. */
+const rank = (pick: (p: ProgramRow) => number | null) => {
+  const mine = pick(program!);
+  if (mine === null) return undefined;
+  const values = programs.map(pick).filter((v): v is number => v !== null);
+  return `#${values.filter((v) => v > mine).length + 1} of ${values.length}`;
+};
 
 const facts = [
-  program.status,
-  program.category,
-  program.tracker,
-  program.startsAt && `started ${program.startsAt}`,
-  program.endsAt && `ended ${program.endsAt}`,
-  program.teams === null ? null : `teams: ${program.teams ? "yes" : "no"}`,
+  program.status ? `Status: ${program.status}` : "Not in the YSWS Catalog",
+  program.opens && `opened ${program.opens}`,
+  program.deadline && `deadline ${program.deadline}`,
+  program.firstApproved && `first ship approved ${program.firstApproved}`,
+  program.lastApproved && `latest ${program.lastApproved}`,
+  !program.orgSlug && "no public HCB organization matched, so no money figures",
 ].filter(Boolean);
 ---
 
-<Layout
-  title={`${program.name} · Moneta`}
-  sample={program.sample}
-  crumbs={[["Programs", "/programs"], [program.name]]}
-  tabs={views.map(([id, label]) => [label, `?tab=${id}`, id === view])}
->
-  <h1 class="text-2xl font-semibold tracking-tight">{program.name}</h1>
-  <p class="mb-6 text-muted-foreground">{facts.join(" · ")}</p>
+<Layout title={`${program.name}${title} · Moneta`}>
+  <nav aria-label="You are here" class="text-xs text-muted-foreground">
+    <a class="underline-offset-4 hover:text-foreground hover:underline" href="/programs">← All programs</a>
+  </nav>
+  <div class="mt-1 flex flex-wrap items-baseline justify-between gap-3">
+    <h1 class="text-3xl font-semibold tracking-tight">{program.name}</h1>
+    <p class="flex flex-wrap gap-4 text-xs">
+      {program.website && <a class="underline underline-offset-4" href={program.website} rel="noreferrer">Website</a>}
+      {program.slackUrl && <a class="underline underline-offset-4" href={program.slackUrl} rel="noreferrer">Slack {program.slackChannel}</a>}
+      {program.orgSlug && <a class="underline underline-offset-4" href={`https://hcb.hackclub.com/${program.orgSlug}`} rel="noreferrer">Money on HCB</a>}
+      {!!program.ships && <a class="underline underline-offset-4" href={`/ships?program=${program.slug}`}>Search its ships</a>}
+      <a class="underline underline-offset-4" href={`/compare?p=${program.slug}`}>Compare with others</a>
+    </p>
+  </div>
+  {program.description && <p class="mt-2 max-w-2xl text-base text-muted-foreground">{program.description}</p>}
+  <p class="mt-2 text-xs text-muted-foreground">{facts.join(", ")}</p>
+  {program.slug === "stardance" && (
+    <p class="mt-2 max-w-2xl border-l-2 pl-3 text-xs">
+      Stardance hours here may be incomplete. They come from Ships, which often misses later ships of a Stardance project.
+    </p>
+  )}
 
-  <Stats
+  <Figures
+    class="my-6"
     items={[
-      { title: "Ships", value: num(activity.ships) },
-      { title: "Approved hours", value: num(activity.hours) },
-      { title: "Budget", value: money(m.budget?.cents ?? null), label: "estimate" },
-      { title: "Raised on HCB", value: money(raised), label: raised === null ? undefined : "actual" },
-      {
-        title: "Spent on HCB",
-        value: money(m.actualSpend?.cents ?? null),
-        label: m.actualSpend ? "actual" : undefined,
-        note: m.actualSpend ? undefined : "no transparent org",
-      },
+      { title: "Ships", value: num(program.ships), note: rank((p) => p.ships) },
+      { title: "Approved hours", value: num(program.hours), note: rank((p) => p.hours) },
+      { title: "People", value: num(program.shippers), note: rank((p) => p.shippers) },
+      { title: "Countries", value: num(program.countries), note: rank((p) => p.countries) },
+      { title: "Budget", value: dollars(program.budgetCents), label: "estimate", note: "hours × $8.50" },
+      ...(program.orgSlug
+        ? [
+            { title: "HCB money out", value: dollars(program.spentCents), note: rank((p) => p.spentCents) },
+            { title: "Left in HCB", value: dollars(program.balanceCents) },
+            { title: "Out per hour", value: money(program.costPerHourCents) },
+          ]
+        : []),
     ]}
   />
 
-  {
-    view === "overview" && (
-      <div class="grid gap-4 lg:grid-cols-2">
-        <Panel class="lg:col-span-2">
-          <ActivityChart client:visible weeks={weeks} measures={["ships", "hours", "shippers"]} />
-        </Panel>
-        <Panel title="Spending by category" note="Actual">
-          {spending.length ? (
-            <BarList rows={spending.map((t) => ({ name: typeName(t.type), value: t.out, text: money(t.out) }))} />
-          ) : (
-            <p class="text-muted-foreground">No HCB data.</p>
-          )}
-        </Panel>
-        <Panel title="Events">
-          <Events events={events.map((e) => ({ title: e.title, startsAt: e.startsAt }))} />
-        </Panel>
-        <Panel title="Budget split" note="Estimate, so hatched" class="lg:col-span-2">
-          {split ? (
-            <>
-              <div class="flex h-6 gap-0.5">
-                <div class="hatch-estimate rounded" style={`flex: ${split.payout}`} />
-                <div class="hatch-neutral rounded" style={`flex: ${split.remainder}`} />
-              </div>
-              <p class="mt-2 flex flex-wrap gap-x-6 text-muted-foreground">
-                <span>Participants {money(split.payout)} (blue)</span>
-                <span>Everything else {money(split.remainder)} (grey)</span>
-              </p>
-            </>
-          ) : (
-            <p class="text-muted-foreground">Needs approved hours and a rate.</p>
-          )}
-        </Panel>
-      </div>
-    )
-  }
+  <div id="views">
+    <Tabs options={shown.map((t) => [t.ids[0], t.label] as const)} active={tab.ids[0]} href={to} />
+  </div>
+
+  <Main.Component program={program} />
 
   {
-    view === "money" && (
-      <div class="grid gap-4">
-        <Panel>
-          <MoneyChart client:visible weeks={flows} />
-        </Panel>
-        <Panel>
-          <MoneyFlow client:visible {...flow(byType, program.name)} />
-        </Panel>
-        <Panel title="All figures" note="Each with its label, source and date">
-          <MoneyTable
-            rows={[
-              ["Budget (approved hours × $8.50)", m.budget],
-              ["Paid to participants", m.payout],
-              ["Remainder", m.remainder],
-              ["Advertised rate", m.advertisedRate, "/h"],
-              ["HCB spending", m.actualSpend],
-            ]}
-          />
-        </Panel>
-      </div>
-    )
-  }
-
-  {
-    view === "activity" && (
-      <Panel>
-        <ActivityChart client:visible weeks={weeks} measures={["ships", "hours", "shippers"]} />
-      </Panel>
-    )
-  }
-
-  {
-    view === "transactions" && (
-      <Panel title="Recent transactions" note="Newest 50 matched to this program. No names of cardholders or recipients">
-        {transactions.length === 0 ? (
-          <p class="text-muted-foreground">No HCB data.</p>
-        ) : (
-          <TransactionsTable transactions={transactions} />
-        )}
-      </Panel>
-    )
-  }
-
-  {
-    view === "rates" && (
-      <div class="grid gap-4 lg:grid-cols-2">
-        <Panel>
-          <RateChart client:visible points={ratePoints} />
-        </Panel>
-        <Panel title="Shop" note="Dollar values are estimates at the latest rate">
-          {items.length === 0 ? (
-            <p class="text-muted-foreground">No shop items yet.</p>
-          ) : (
-            <ul>
-              {items.map((item) => (
-                <li class="flex justify-between gap-3 border-b py-2 tabular-nums last:border-0">
-                  <span>{item.name}</span>
-                  <span>
-                    {item.price} {item.currency}
-                    <span class="ml-3 text-muted-foreground">
-                      {item.currency === "hours" && m.advertisedRate ? money(Math.round(item.price * m.advertisedRate.cents)) : dash}
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-      </div>
-    )
-  }
-
-  {
-    view === "history" && (
-      <Panel title="History">
-        <Events events={events.map((e) => ({ title: e.title, startsAt: e.startsAt }))} />
-      </Panel>
-    )
+    folds.map(({ id, Component }) => (
+      <details id={id} class="group mt-10 border-t" open={id === view} data-asked={id === view ? "" : undefined}>
+        <summary class="flex cursor-pointer list-none items-center justify-between gap-4 py-3 text-base font-medium hover:text-muted-foreground">
+          {FOLDED[id]}
+          <span aria-hidden="true" class="text-muted-foreground group-open:rotate-45">
+            +
+          </span>
+        </summary>
+        <Component program={program} />
+      </details>
+    ))
   }
 </Layout>
+
+<script>
+  // A link to a folded view lands on it, opened.
+  document.querySelector("details[data-asked]")?.scrollIntoView();
+</script>

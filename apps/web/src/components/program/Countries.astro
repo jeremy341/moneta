@@ -1,0 +1,136 @@
+---
+import { countryMonths, countryRows, programCountryRows, type ProgramRow } from "@moneta/db";
+import { monthName, monthRange } from "../../lib/dates";
+import { decimal, num, percent } from "../../lib/format";
+import { countryName } from "../../lib/geo";
+import { SERIES } from "../../lib/palette";
+import { add, ratio } from "../../lib/program";
+import { countryGrid } from "../../lib/series";
+import Columns from "../charts-ssr/Columns.astro";
+import Heatmap from "../charts-ssr/Heatmap.astro";
+import Lines from "../charts-ssr/Lines.astro";
+import Figures from "../Figures.astro";
+import Section from "../Section.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const [cube, countries, platform] = await Promise.all([countryMonths(program.id), programCountryRows(program.id), countryRows()]);
+const named = countries.filter((c) => c.code !== "ZZ" && c.code !== "??");
+const months = monthRange(cube.map((r) => r.month));
+const ships = program.ships ?? 0;
+const platformShips = add(platform.map((c) => c.ships));
+const grid = countryGrid(cube, months, 40)
+  .filter((r) => named.some((c) => c.code === r.code))
+  .slice(0, 20);
+
+const seen = new Set<string>();
+const arrived = months.map((month) => {
+  let fresh = 0;
+  for (const row of cube) {
+    if (row.month !== month || row.country === "??" || seen.has(row.country)) continue;
+    seen.add(row.country);
+    fresh += 1;
+  }
+  return fresh;
+});
+
+// Where this program is unusually strong: its share of a country against the whole platform's.
+const unusual = named
+  .filter((c) => c.ships >= 10)
+  .map((c) => {
+    const all = platform.find((p) => p.code === c.code)?.ships ?? 0;
+    return { code: c.code, ships: c.ships, times: all && ships && platformShips ? c.ships / ships / (all / platformShips) : 0 };
+  })
+  .sort((a, b) => b.times - a.times)
+  .slice(0, 8);
+---
+
+<Figures
+  class="mt-6"
+  items={[
+    { title: "Countries", value: num(program.countries) },
+    { title: "Biggest country", value: percent(ratio(named[0]?.ships ?? null, ships)), note: named[0] && countryName(named[0].code) },
+    { title: "Top five together", value: percent(ratio(add(named.slice(0, 5).map((c) => c.ships)), ships)) },
+    { title: "Countries with 5 ships or more", value: num(named.length) },
+  ]}
+/>
+
+<div class="grid gap-x-10 lg:grid-cols-2">
+  <Section title="Countries active per month">
+    <Columns
+      labels={months.map(monthName)}
+      height={180}
+      series={[{ name: "Countries", color: SERIES[3], values: months.map((m) => cube.filter((r) => r.month === m && r.country !== "??").length) }]}
+    />
+  </Section>
+  <Section title="Countries reached so far">
+    <Lines
+      labels={months.map(monthName)}
+      height={180}
+      series={[{ name: "Countries", color: SERIES[2], values: arrived.map((_, i) => add(arrived.slice(0, i + 1))) }]}
+    />
+  </Section>
+</div>
+
+{
+  grid.length > 0 && (
+    <Section title="Countries by month" note="The twenty countries with the most ships. Each row is scaled to its own best month.">
+      <Heatmap
+        perRow
+        columns={months.map(monthName)}
+        rows={grid.map((r) => ({ label: countryName(r.code), href: `/countries/${r.code.toLowerCase()}`, values: r.values }))}
+        format={(n) => `${n.toLocaleString("en-US")} ships`}
+      />
+    </Section>
+  )
+}
+
+{
+  unusual.length > 0 && (
+    <Section title="Unusually strong in" note="How many times bigger a country's share is here than across all programs. At least 10 ships.">
+      <ul class="tabular-nums">
+        {unusual.map((c) => (
+          <li class="flex justify-between border-b border-border/60 py-1.5">
+            <a class="underline-offset-4 hover:underline" href={`/countries/${c.code.toLowerCase()}`}>{countryName(c.code)}</a>
+            <span>{c.times.toFixed(1)}× <span class="text-muted-foreground">({num(c.ships)} ships)</span></span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
+<Section title="Every country" note="Countries with fewer than 5 ships here are added together">
+  <div class="overflow-x-auto">
+    <table class="w-full tabular-nums">
+      <thead class="text-xs text-muted-foreground">
+        <tr class="border-b">
+          <th class="py-2 text-left font-normal">Country</th>
+          <th class="px-3 py-2 text-right font-normal">Ships</th>
+          <th class="px-3 py-2 text-right font-normal">Share here</th>
+          <th class="px-3 py-2 text-right font-normal max-sm:hidden">Share everywhere</th>
+          <th class="px-3 py-2 text-right font-normal max-sm:hidden">Hours</th>
+          <th class="py-2 pl-3 text-right font-normal max-md:hidden">Hours per ship</th>
+        </tr>
+      </thead>
+      <tbody>
+        {countries.map((c) => (
+          <tr class="border-b border-border/60">
+            <td class="py-1.5">
+              {c.code === "ZZ" ? "Other countries" : <a class="underline-offset-4 hover:underline" href={`/countries/${c.code.toLowerCase()}`}>{countryName(c.code)}</a>}
+            </td>
+            <td class="px-3 py-1.5 text-right">{num(c.ships)}</td>
+            <td class="px-3 py-1.5 text-right">{percent(ratio(c.ships, program.ships))}</td>
+            <td class="px-3 py-1.5 text-right text-muted-foreground max-sm:hidden">
+              {percent(c.code === "ZZ" ? null : ratio(platform.find((p) => p.code === c.code)?.ships ?? 0, platformShips))}
+            </td>
+            <td class="px-3 py-1.5 text-right max-sm:hidden">{num(c.hours)}</td>
+            <td class="py-1.5 pl-3 text-right max-md:hidden">{decimal(ratio(c.hours, c.ships))}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</Section>

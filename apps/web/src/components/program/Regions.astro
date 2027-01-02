@@ -1,0 +1,101 @@
+---
+import { countryMonths, countryRows, programCountryRows, type ProgramRow } from "@moneta/db";
+import { monthName } from "../../lib/dates";
+import { decimal, num, percent } from "../../lib/format";
+import { REGIONS, regionOf } from "../../lib/geo";
+import { add, ratio, shares } from "../../lib/program";
+import { byRegion } from "../../lib/series";
+import Columns from "../charts-ssr/Columns.astro";
+import Lines from "../charts-ssr/Lines.astro";
+import WorldMap from "../charts-ssr/WorldMap.astro";
+import Section from "../Section.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const [cube, countries, platform] = await Promise.all([countryMonths(program.id), programCountryRows(program.id), countryRows()]);
+const named = countries.filter((c) => c.code !== "ZZ" && c.code !== "??");
+const regions = byRegion(cube);
+const hours = byRegion(cube, "hours");
+const labels = regions.months.map(monthName);
+
+const table = REGIONS.map((r) => {
+  const mine = cube.filter((c) => regionOf(c.country) === r.name);
+  const all = platform.filter((c) => regionOf(c.code) === r.name);
+  return {
+    name: r.name,
+    color: r.color,
+    ships: add(mine.map((c) => c.ships)),
+    hours: add(mine.map((c) => c.hours)),
+    countries: new Set(mine.map((c) => c.country).filter((c) => c !== "??")).size,
+    everywhere: add(all.map((c) => c.ships)),
+  };
+}).filter((r) => r.ships > 0);
+const here = add(table.map((r) => r.ships));
+const there = add(table.map((r) => r.everywhere));
+---
+
+<Section title="Map" note={`${program.name} ships by country`}>
+  <WorldMap values={new Map(named.map((c) => [c.code, c.ships]))} />
+</Section>
+<Section title="Regions over time" note="Each month's ships by region">
+  <div class="grid gap-8 lg:grid-cols-2">
+    <Columns labels={labels} series={regions.series} />
+    <Columns labels={labels} series={regions.series} mode="share" />
+  </div>
+</Section>
+<Section title="Hours by region over time">
+  <div class="grid gap-8 lg:grid-cols-2">
+    <Columns labels={labels} series={hours.series} />
+    <Lines
+      labels={labels}
+      format={(n) => `${n.toFixed(1)} hours per ship`}
+      series={regions.series.map((s) => {
+        const h = hours.series.find((x) => x.name === s.name)?.values ?? [];
+        return { name: s.name, color: s.color, values: s.values.map((n, i) => (n >= 5 ? (h[i] ?? 0) / n : null)) };
+      })}
+    />
+  </div>
+</Section>
+<Section title="This program against all programs" note="Share of ships from each region">
+  <Columns
+    labels={table.map((r) => r.name)}
+    mode="group"
+    categories
+    format={(n) => `${n.toFixed(1)}%`}
+    axis={(n) => `${Math.round(n)}%`}
+    series={[
+      { name: program.name, color: "#3987e5", values: shares(table.map((r) => r.ships)) },
+      { name: "All programs", color: "#5c5c5c", values: shares(table.map((r) => r.everywhere)) },
+    ]}
+  />
+  <div class="mt-4 overflow-x-auto">
+    <table class="w-full tabular-nums">
+      <thead class="text-xs text-muted-foreground">
+        <tr class="border-b">
+          <th class="py-2 text-left font-normal">Region</th>
+          <th class="px-3 py-2 text-right font-normal">Ships</th>
+          <th class="px-3 py-2 text-right font-normal">Share here</th>
+          <th class="px-3 py-2 text-right font-normal">Share everywhere</th>
+          <th class="px-3 py-2 text-right font-normal max-sm:hidden">Hours</th>
+          <th class="px-3 py-2 text-right font-normal max-sm:hidden">Hours per ship</th>
+          <th class="py-2 pl-3 text-right font-normal max-md:hidden">Countries</th>
+        </tr>
+      </thead>
+      <tbody>
+        {table.map((r) => (
+          <tr class="border-b border-border/60">
+            <td class="py-1.5">{r.name}</td>
+            <td class="px-3 py-1.5 text-right">{num(r.ships)}</td>
+            <td class="px-3 py-1.5 text-right">{percent(ratio(r.ships, here))}</td>
+            <td class="px-3 py-1.5 text-right text-muted-foreground">{percent(ratio(r.everywhere, there))}</td>
+            <td class="px-3 py-1.5 text-right max-sm:hidden">{num(r.hours)}</td>
+            <td class="px-3 py-1.5 text-right max-sm:hidden">{decimal(ratio(r.hours, r.ships))}</td>
+            <td class="py-1.5 pl-3 text-right max-md:hidden">{num(r.countries)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</Section>

@@ -1,63 +1,11 @@
 // shadcn tables. Rendered on the server only, so they ship no script.
-import type { Label, MoneyValue } from "@moneta/db";
-import { LabelBadge } from "@/components/label-badge";
+import type { MoneyValue } from "@moneta/db";
 import { TypeIcon } from "@/components/TypeIcon";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { dash, money, num, typeName } from "@/lib/format";
+import { dash, money, typeName } from "@/lib/format";
 
-export function ProgramsTable({
-  programs,
-}: {
-  programs: {
-    slug: string;
-    name: string;
-    status: string | null;
-    category: string | null;
-    ships: number | null;
-    hours: number | null;
-    rateCents: number | null;
-    budgetCents: number | null;
-    spendCents: number | null;
-  }[];
-}) {
-  return (
-    <Table className="tabular-nums">
-      <TableHeader>
-        <TableRow>
-          <TableHead>Program</TableHead>
-          <TableHead>Status</TableHead>
-          <TableHead>Category</TableHead>
-          <TableHead className="text-right">Ships</TableHead>
-          <TableHead className="text-right">Hours</TableHead>
-          <TableHead className="text-right">Rate</TableHead>
-          <TableHead className="text-right">Budget (est.)</TableHead>
-          <TableHead className="text-right">HCB spending</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {programs.map((p) => (
-          <TableRow key={p.slug}>
-            <TableCell>
-              <a className="font-medium underline-offset-4 hover:underline" href={`/programs/${p.slug}`}>
-                {p.name}
-              </a>
-            </TableCell>
-            <TableCell className="text-muted-foreground">{p.status ?? dash}</TableCell>
-            <TableCell className="text-muted-foreground">{p.category ?? dash}</TableCell>
-            <TableCell className="text-right">{num(p.ships)}</TableCell>
-            <TableCell className="text-right">{num(p.hours)}</TableCell>
-            <TableCell className="text-right">{p.rateCents === null ? dash : `${money(p.rateCents)}/h`}</TableCell>
-            <TableCell className="text-right">{money(p.budgetCents)}</TableCell>
-            <TableCell className="text-right">{money(p.spendCents)}</TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  );
-}
-
-/** Rows are tinted by direction. No names of cardholders or recipients. */
+/** The sign and colour give the direction. No names of cardholders or recipients. */
 export function TransactionsTable({
   transactions,
 }: {
@@ -77,7 +25,7 @@ export function TransactionsTable({
       <TableHeader>
         <TableRow>
           <TableHead>Date</TableHead>
-          <TableHead>Category</TableHead>
+          <TableHead className={withProgram ? "max-sm:hidden" : ""}>Kind</TableHead>
           {withProgram && <TableHead>Program</TableHead>}
           <TableHead className="text-right">Amount</TableHead>
         </TableRow>
@@ -86,18 +34,15 @@ export function TransactionsTable({
         {transactions.map((t) => {
           const incoming = t.amountCents > 0;
           return (
-            <TableRow
-              key={t.id}
-              className={incoming ? "bg-money-in-row hover:bg-money-in-row" : "bg-money-out-row hover:bg-money-out-row"}
-            >
+            <TableRow key={t.id}>
               <TableCell className="text-muted-foreground">{t.date}</TableCell>
-              <TableCell>
+              <TableCell className={withProgram ? "max-sm:hidden" : ""}>
                 <span className="flex items-center gap-2">
                   <TypeIcon type={t.type} /> {typeName(t.type)}
                 </span>
               </TableCell>
               {withProgram && (
-                <TableCell>
+                <TableCell className="max-w-40 truncate">
                   {t.slug ? (
                     <a className="underline-offset-4 hover:underline" href={`/programs/${t.slug}`}>
                       {t.program}
@@ -107,7 +52,7 @@ export function TransactionsTable({
                   )}
                 </TableCell>
               )}
-              <TableCell className={cn("text-right", incoming && "text-money-in")}>
+              <TableCell className={cn("text-right", incoming ? "text-money-in" : "text-money-out")}>
                 {incoming ? "+" : ""}
                 {money(t.amountCents)}
               </TableCell>
@@ -136,7 +81,9 @@ export function MoneyTable({ rows }: { rows: [string, MoneyValue | null, string?
           <TableRow key={name}>
             <TableCell>{name}</TableCell>
             <TableCell className="text-right">{value ? money(value.cents) + unit : dash}</TableCell>
-            <TableCell>{value && <LabelBadge label={value.label as Label} />}</TableCell>
+            <TableCell>
+              <span className={cn(value?.label === "estimate" && "border-b border-dashed border-muted-foreground")}>{value?.label}</span>
+            </TableCell>
             <TableCell className="text-muted-foreground">{value?.source ?? "not available"}</TableCell>
             <TableCell className="text-right text-muted-foreground">{value?.asOf ?? ""}</TableCell>
           </TableRow>

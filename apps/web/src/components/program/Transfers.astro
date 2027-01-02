@@ -1,0 +1,103 @@
+---
+import { programTransfers, type ProgramRow } from "@moneta/db";
+import { monthName, monthRange } from "../../lib/dates";
+import { compactDollars, dollars, num } from "../../lib/format";
+import { MONEY_IN, MONEY_OUT } from "../../lib/palette";
+import { add } from "../../lib/program";
+import BarList from "../BarList.astro";
+import Columns from "../charts-ssr/Columns.astro";
+import Figures from "../Figures.astro";
+import Section from "../Section.astro";
+import { MoneyFlow } from "../viz/money-flow";
+import NoOrg from "./NoOrg.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const transfers = program.orgSlug ? await programTransfers(program.id) : [];
+const months = monthRange(transfers.map((t) => t.month));
+
+function sides(direction: "in" | "out") {
+  const byName = new Map<string, { name: string; slug: string | null; cents: number; lines: number }>();
+  for (const t of transfers) {
+    if (t.direction !== direction) continue;
+    const row = byName.get(t.other) ?? { name: t.other, slug: t.otherSlug, cents: 0, lines: 0 };
+    row.cents += t.cents;
+    row.lines += t.lines;
+    byName.set(t.other, row);
+  }
+  return [...byName.values()].sort((a, b) => b.cents - a.cents);
+}
+const from = sides("in");
+const to = sides("out");
+const received = add(from.map((r) => r.cents));
+const sent = add(to.map((r) => r.cents));
+
+const nodes = [{ name: program.name }, ...from.slice(0, 8).map((r) => ({ name: `From ${r.name}` })), ...to.slice(0, 8).map((r) => ({ name: `To ${r.name}` }))];
+const links = [
+  ...from.slice(0, 8).map((r) => ({ source: `From ${r.name}`, target: program.name, value: r.cents / 100 })),
+  ...to.slice(0, 8).map((r) => ({ source: program.name, target: `To ${r.name}`, value: r.cents / 100 })),
+];
+const rows = (list: typeof from, color: string) =>
+  list.map((r) => ({
+    name: r.name,
+    value: r.cents,
+    text: `${dollars(r.cents)} (${num(r.lines)})`,
+    href: r.slug ? `/programs/${r.slug}?tab=transfers` : undefined,
+    color,
+  }));
+---
+
+{
+  !program.orgSlug ? (
+    <NoOrg program={program} />
+  ) : transfers.length === 0 ? (
+    <p class="mt-6 text-muted-foreground">No transfers with other organizations.</p>
+  ) : (
+    <>
+      <p class="mt-4 max-w-3xl text-xs text-muted-foreground">
+        Transfers between HCB organizations. Programs and Hack Club funds that deal with several programs are named. Everything else is
+        added together, so a budget kept for one person never shows.
+      </p>
+      <Figures
+        class="mt-4"
+        items={[
+          { title: "Received", value: dollars(received), note: "actual" },
+          { title: "Sent", value: dollars(sent), note: "actual" },
+          { title: "Received minus sent", value: dollars(received - sent) },
+          { title: "Transfers", value: num(add(transfers.map((t) => t.lines))) },
+        ]}
+      />
+      <Section title="Where it came from and where it went">
+        <MoneyFlow client:visible heading={false} nodes={nodes} links={links} />
+      </Section>
+      <div class="grid gap-x-10 lg:grid-cols-2">
+        <Section title="Money came from" note="The number in brackets is how many transfers">
+          <BarList rows={rows(from, MONEY_IN)} />
+        </Section>
+        <Section title="Money went to">
+          <BarList rows={rows(to, MONEY_OUT)} />
+        </Section>
+      </div>
+      <Section title="Transfers per month">
+        <Columns
+          labels={months.map(monthName)}
+          mode="group"
+          format={dollars}
+          axis={compactDollars}
+          series={(
+            [
+              ["Received", MONEY_IN, "in"],
+              ["Sent", MONEY_OUT, "out"],
+            ] as const
+          ).map(([name, color, direction]) => ({
+            name,
+            color,
+            values: months.map((m) => add(transfers.filter((t) => t.month === m && t.direction === direction).map((t) => t.cents))),
+          }))}
+        />
+      </Section>
+    </>
+  )
+}

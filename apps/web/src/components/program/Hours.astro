@@ -1,0 +1,111 @@
+---
+import { allProgramStats, budgetCents, platformSeries, programCountryRows, schema, type ProgramRow } from "@moneta/db";
+import { monthName } from "../../lib/dates";
+import { compactDollars, decimal, dollars, num, percent } from "../../lib/format";
+import { countryName } from "../../lib/geo";
+import { OTHER, SERIES, STEPS } from "../../lib/palette";
+import { add, cumulative, programMonthly, ratio, shares } from "../../lib/program";
+import BarList from "../BarList.astro";
+import Columns from "../charts-ssr/Columns.astro";
+import Lines from "../charts-ssr/Lines.astro";
+import Figures from "../Figures.astro";
+import Section from "../Section.astro";
+
+interface Props {
+  program: ProgramRow;
+}
+const { program } = Astro.props;
+const [{ months, rows, stats }, everyStat, platform, countries] = await Promise.all([
+  programMonthly(program),
+  allProgramStats(),
+  platformSeries(),
+  programCountryRows(program.id),
+]);
+const labels = months.map(monthName);
+const buckets = stats?.hourBuckets ?? schema.HOUR_BUCKETS.map(() => 0);
+const platformBuckets = schema.HOUR_BUCKETS.map((_, i) => add(everyStat.map((s) => s.hourBuckets[i] ?? 0)));
+const everywhere = new Map(platform.map((m) => [m.month, m.ships ? m.hours / m.ships : null]));
+const big = add(buckets.slice(5));
+const small = add(buckets.slice(0, 2));
+const byPace = countries
+  .filter((c) => c.code !== "ZZ" && c.code !== "??" && c.ships >= 10)
+  .map((c) => ({ code: c.code, each: c.hours / c.ships, ships: c.ships }))
+  .sort((a, b) => b.each - a.each)
+  .slice(0, 10);
+---
+
+<Figures
+  class="mt-6"
+  items={[
+    { title: "Approved hours", value: num(program.hours) },
+    { title: "Hours per ship", value: decimal(ratio(program.hours, program.ships)) },
+    { title: "Hours per shipper", value: decimal(ratio(program.hours, program.shippers)) },
+    { title: "Ships of 20 hours or more", value: percent(ratio(big, program.ships)), note: `${num(big)} ships` },
+    { title: "Ships under 2 hours", value: percent(ratio(small, program.ships)), note: `${num(small)} ships` },
+    { title: "Working days", value: num((program.hours ?? 0) / 8), note: "at 8 hours a day" },
+    { title: "Budget", value: dollars(program.budgetCents), label: "estimate", note: "hours × $8.50" },
+    { title: "Budget per ship", value: dollars(ratio(program.budgetCents, program.ships)), label: "estimate" },
+  ]}
+/>
+
+<Section title="Approved hours per month">
+  <Columns labels={labels} series={[{ name: "Approved hours", color: SERIES[2], values: rows.map((r) => r.hours) }]} />
+</Section>
+<Section title="Hours so far" note="Running total, and what that would cost at $8.50 an hour">
+  <div class="grid gap-8 lg:grid-cols-2">
+    <Lines labels={labels} series={[{ name: "Approved hours", color: SERIES[2], values: cumulative(rows.map((r) => r.hours)) }]} />
+    <Lines
+      labels={labels}
+      format={dollars} axis={compactDollars}
+      series={[{ name: "Budget estimate", color: OTHER, values: cumulative(rows.map((r) => budgetCents(r.hours))) }]}
+    />
+  </div>
+</Section>
+<Section title="Hours per ship over time" note="This program against all programs in the same month">
+  <Lines
+    labels={labels}
+    format={(n) => `${n.toFixed(1)} hours`}
+    series={[
+      { name: program.name, color: SERIES[0], values: rows.map((r) => (r.ships ? r.hours / r.ships : null)) },
+      { name: "All programs", color: OTHER, values: months.map((m) => everywhere.get(m) ?? null) },
+    ]}
+  />
+</Section>
+<Section title="How long projects took" note="Share of ships in each group, here and in all programs">
+  <Columns
+    labels={schema.HOUR_BUCKETS.map((b) => b.label)}
+    mode="group"
+    format={(n) => `${n.toFixed(1)}%`}
+    axis={(n) => `${Math.round(n)}%`}
+    series={[
+      { name: program.name, color: SERIES[0], values: shares(buckets) },
+      { name: "All programs", color: OTHER, values: shares(platformBuckets) },
+    ]}
+  />
+</Section>
+<Section title="Project sizes over time" note="Each month's ships by how long they took">
+  <div class="grid gap-8 lg:grid-cols-2">
+    {(["stack", "share"] as const).map((mode) => (
+      <Columns
+        labels={labels}
+        mode={mode}
+        series={schema.HOUR_BUCKETS.map((b, i) => ({
+          name: b.label,
+          color: i === 0 ? OTHER : STEPS[i - 1]!,
+          values: rows.map((r) => r.buckets[i] ?? 0),
+        }))}
+      />
+    ))}
+  </div>
+</Section>
+<Section title="Longest projects by country" note="Average hours per ship, for countries with at least 10 ships here">
+  <BarList
+    rows={byPace.map((c) => ({
+      name: countryName(c.code),
+      value: c.each,
+      text: `${decimal(c.each)} h over ${num(c.ships)} ships`,
+      href: `/countries/${c.code.toLowerCase()}`,
+      color: SERIES[2],
+    }))}
+  />
+</Section>

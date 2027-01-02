@@ -6,8 +6,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "push": "drizzle-kit push",
-    "seed": "tsx --env-file-if-exists=../../.env src/seed.ts"
+    "push": "drizzle-kit push"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",

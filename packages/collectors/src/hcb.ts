@@ -133,7 +133,7 @@ export async function importHcb() {
     const done = ledgers.length + failed;
     if (done % 40 === 0) console.log(`  hcb: ${done}/${matches.size} organizations`);
   }
-  if (ledgers.length === 0 && failed) throw new Error("no organization could be read");
+  if (failed && ledgers.length === 0 && kept.length === 0) throw new Error("no organization could be read");
 
   // Where money sent out went is only on the receiver's list. Programs are read already; the Hack
   // Club funds that several of them deal with are read when something is still unaccounted for.
@@ -181,6 +181,8 @@ export async function importHcb() {
     // Organizations no longer matched go, with their lines.
     await tx.delete(schema.hcbOrgs).where(notInArray(schema.hcbOrgs.id, [...programOrgs]));
     await tx.delete(schema.sources).where(like(schema.sources.url, `${API}%`));
+    // The rows being replaced go first, so a slug that moved between organizations is free again.
+    for (const { org } of ledgers) await tx.delete(schema.hcbOrgs).where(eq(schema.hcbOrgs.id, org.id));
     for (const { programId, org } of kept) {
       await tx
         .update(schema.hcbOrgs)
@@ -189,7 +191,6 @@ export async function importHcb() {
     }
     for (const { programId, org, txns, received } of ledgers) {
       // What was stored about this organization is replaced by what was just read.
-      await tx.delete(schema.hcbOrgs).where(eq(schema.hcbOrgs.id, org.id));
       await tx.delete(t).where(or(eq(t.toOrg, org.id), and(eq(t.fromOrg, org.id), isNull(t.toOrg))));
       const pending = txns.filter((row) => row.pending).length;
       await tx.insert(schema.hcbOrgs).values(orgRow(org, programId, { at: new Date().toISOString(), pending }));

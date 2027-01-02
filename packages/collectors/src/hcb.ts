@@ -8,6 +8,9 @@ import { insertAll, normalise, saveMeta } from "./util.ts";
 const API = "https://hcb.hackclub.com/api/v3";
 // HCB allows 1,000 requests in 5 minutes from one address. This keeps under 900.
 const GAP = 350;
+// Names of people and tags are never stored, so they are not asked for either. It also makes the
+// answers smaller and quicker for HCB to build.
+const HIDE = "hide=user,tag";
 
 interface Org {
   id: string;
@@ -35,7 +38,7 @@ interface Txn {
 async function pages<T extends { id: string }>(path: string): Promise<T[]> {
   const rows = new Map<string, T>();
   for (let page = 1; ; page++) {
-    const url = `${API}${path}?per_page=100&page=${page}`;
+    const url = `${API}${path}?per_page=100&page=${page}&${HIDE}`;
     const got = await request(url, GAP, async (r) => ({
       rows: (await r.json()) as T[],
       last: page >= Number(r.headers.get("x-total-pages") ?? 1),

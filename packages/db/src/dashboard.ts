@@ -1,5 +1,6 @@
 // Queries behind the website. Totals, except the short lists of top shippers.
 import { and, asc, desc, eq, gt, gte, isNotNull, like, lt, ne, sql } from "drizzle-orm";
+import { briefly } from "./cache.ts";
 import { db } from "./client.ts";
 import { budgetCents } from "./money.ts";
 import {
@@ -67,7 +68,9 @@ export const shipperCoverage = () => getMeta<{ named: number; ships: number }>("
 export const programsPerShipper = async () => (await getMeta<number[]>("programsPerShipper")) ?? [];
 
 /** Counts for the header. */
-export async function siteCounts() {
+export const siteCounts = briefly(readSiteCounts);
+
+async function readSiteCounts() {
   const [[program], [money], [synced]] = await Promise.all([
     db().select({ count }).from(programs),
     db()
@@ -122,7 +125,9 @@ export interface ProgramRow {
 }
 
 /** One row of totals per program, joined from every source. A value is null when we do not have it. */
-export async function programRows(): Promise<ProgramRow[]> {
+export const programRows = briefly(readProgramRows);
+
+async function readProgramRows(): Promise<ProgramRow[]> {
   const [list, ships, stats, spread, orgs, spend, fined] = await Promise.all([
     db().select().from(programs).orderBy(asc(programs.name)),
     db()
@@ -257,9 +262,7 @@ export function dailyShips(programId?: number) {
     .orderBy(activityDaily.date);
 }
 
-export function countryRows() {
-  return db().select().from(countries).orderBy(desc(countries.ships));
-}
+export const countryRows = briefly(async () => db().select().from(countries).orderBy(desc(countries.ships)));
 
 /** A program's countries, biggest first. Small ones are added together under "ZZ". */
 export async function programCountryRows(programId: number) {

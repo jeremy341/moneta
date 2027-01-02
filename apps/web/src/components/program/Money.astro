@@ -1,5 +1,5 @@
 ---
-import { budgetCents, programOrg, type ProgramRow } from "@moneta/db";
+import { budgetCents, programBalances, programOrg, type ProgramRow } from "@moneta/db";
 import { monthName } from "../../lib/dates";
 import { compactDollars, dollars, money } from "../../lib/format";
 import { MONEY_IN, MONEY_OUT, OTHER } from "../../lib/palette";
@@ -16,7 +16,7 @@ interface Props {
   program: ProgramRow;
 }
 const { program } = Astro.props;
-const [{ months, rows, fines }, org] = await Promise.all([programMonthly(program), programOrg(program.id)]);
+const [{ months, rows, fines }, org, balances] = await Promise.all([programMonthly(program), programOrg(program.id), programBalances(program.id)]);
 const labels = months.map(monthName);
 const lag = (await payoutLags(program.id)).get(program.id);
 const withMoney = rows.findIndex((r) => r.moneyIn || r.moneyOut);
@@ -57,6 +57,15 @@ const value = (cents: number | null, label: "actual" | "estimate", source: strin
       <Section title="Month by month">
         <MoneyChart client:load months={running} />
       </Section>
+      {balances.length > 1 && (
+        <Section title="Balance day by day" note={`What HCB showed on each day it was read, from ${balances[0]!.date}`}>
+          <Lines
+            labels={balances.map((b) => b.date)}
+            format={dollars} axis={compactDollars}
+            series={[{ name: "Balance", color: MONEY_IN, values: balances.map((b) => b.balanceCents) }]}
+          />
+        </Section>
+      )}
       <Section title="Running totals" note="Money in and out, and what the approved hours would cost at $8.50">
         <Lines
           labels={labels}

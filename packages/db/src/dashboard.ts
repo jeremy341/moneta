@@ -6,6 +6,7 @@ import {
   countries,
   events,
   fines,
+  hcbBalances,
   hcbOrgs,
   meta,
   orgTransfers,
@@ -549,6 +550,16 @@ export function programTransfers(programId: number) {
     .leftJoin(programs, eq(programs.id, orgTransfers.otherProgramId))
     .where(eq(orgTransfers.programId, programId))
     .orderBy(asc(orgTransfers.month));
+}
+
+/** The balance of a program's organization on each day it was read, oldest first. */
+export function programBalances(programId: number) {
+  return db()
+    .select({ date: hcbBalances.date, balanceCents: hcbBalances.balanceCents })
+    .from(hcbBalances)
+    .innerJoin(hcbOrgs, eq(hcbOrgs.id, hcbBalances.orgId))
+    .where(eq(hcbOrgs.programId, programId))
+    .orderBy(asc(hcbBalances.date));
 }
 
 export async function programOrg(programId: number) {

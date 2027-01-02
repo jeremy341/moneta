@@ -11,7 +11,8 @@ What we found on 2 January 2027 about Ships and the other sources of hours. Each
 ## Ships
 
 - Ships copies Unified's "Approved Projects" one row at a time, with no merging (from `hackclub/ships` source).
-- The old `/api/v1/ysws_entries?all=true` is open and has the same data, no extra hours. **Do not use it:** it returns Slack ids, and a display name that can fall back to part of an email address.
+- The old `/api/v1/ysws_entries?all=true` is open and has no field the new API lacks. One difference (from source): its `hours` takes the reviewer's "Override Hours Spent" when set, rounded to a whole number, while the new API always gives "Hours Spent". Of 74,193 ships compared, 1 differed by more than rounding, and the old figure was the lower one.
+- **Moneta does not use the old API:** it is being retired, and its display name can fall back to part of an email address.
 - In `/api/v2/ships/changes` a removed record is only `{"type": "remove", "id": ...}`, so there is no way to see what it was. The page limit is 100.
 - `/api/v2/search` takes `per_page`, not `limit`.
 

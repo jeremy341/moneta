@@ -1,59 +1,72 @@
 ---
-import Panel from "../components/Panel.astro";
+import Section from "../components/Section.astro";
 import Layout from "../layouts/Layout.astro";
 
 const link = "underline underline-offset-4";
 ---
 
 <Layout title="About · Moneta">
-  <div class="mx-auto grid max-w-3xl gap-4">
-    <div>
-      <h1 class="text-2xl font-semibold tracking-tight">How the numbers work</h1>
-      <p class="text-muted-foreground">
-        Moneta is named after the Roman goddess whose temple held the mint. It keeps totals for Hack Club's
-        “You Ship, We Ship” programs, so they are still there after a program ends.
-      </p>
-    </div>
+  <div class="max-w-2xl">
+    <h1 class="text-2xl font-semibold tracking-tight">How the numbers work</h1>
+    <p class="mt-1 text-muted-foreground">
+      Moneta is named after the Roman goddess whose temple held the mint. It keeps totals for Hack Club's
+      “You Ship, We Ship” programs, so they are still there after a program ends.
+    </p>
 
-    <Panel title="Every money value has a label">
+    <Section title="Every money value has a label">
       <ul class="space-y-1">
-        <li><strong>Actual</strong>: read from HCB transactions.</li>
+        <li><strong>Actual</strong>: read from HCB.</li>
         <li><strong>Published</strong>: stated publicly by the program, for example an hourly rate.</li>
-        <li><strong>Estimate</strong>: worked out by us. Drawn hatched in charts.</li>
+        <li><strong>Estimate</strong>: worked out by us.</li>
       </ul>
       <p class="mt-3 text-muted-foreground">
-        Budget = approved hours × $8.50. Paid to participants = approved hours × the advertised rate.
-        A dash means we do not have the value. Nothing is filled in.
+        Budget = approved hours × $8.50. Whether the hours in Ships are the right basis for this is not confirmed. Hours come from Ships, except that for a few
+        Stardance projects the approved devlog time on Stardance is counted, which is more than Ships holds. A dash means we do
+        not have the value. Nothing is filled in.
       </p>
-    </Panel>
+    </Section>
 
-    <Panel title="What we leave out">
+    <Section title="Matching programs to money">
       <p>
-        Moneta never tracks, looks up or ranks individual people, because many participants are minors.
-        It uses public sources only, and removes names from transaction descriptions.
+        An HCB organization belongs to a program when it is named “YSWS - program”, or when a Hack Club HQ organization has exactly the
+        program's name. That is a match by name, not a confirmation. Money out includes transfers to other organizations, so it is not
+        the same as spending on prizes.
       </p>
-    </Panel>
+    </Section>
 
-    <Panel title="Where the data comes from">
+    <Section title="Counting people">
       <p>
-        Real data is not connected yet: everything you see is a made-up sample. The plan is to load the program
-        list from the YSWS Catalog, ships and hours from Ships, and money from transparent HCB organizations.
+        Shipper totals are the Ships API's own counts. Overlap, retention and first-time figures are worked out from the export, where
+        people can only be told apart by Slack id or GitHub username. That finds fewer people than the API counts, so those figures are
+        marked approximate.
       </p>
-    </Panel>
+    </Section>
 
-    <section id="data" class="scroll-mt-32">
-      <Panel title="Data and API">
-        <p class="flex flex-wrap gap-4">
-          <a class={link} href="/export/programs.csv">Download programs (CSV)</a>
-          <a class={link} href="/export/transactions.csv">Download transactions (CSV)</a>
-        </p>
-        <p class="mt-3 text-muted-foreground">The read-only API runs beside the website:</p>
-        <ul class="mt-1 font-mono text-xs">
-          <li>GET /programs</li>
-          <li>GET /programs/&lt;slug&gt;</li>
-          <li>GET /health</li>
-        </ul>
-      </Panel>
-    </section>
+    <Section title="What we leave out">
+      <p>
+        People can be searched and each has a page. It lists what Ships publishes for that person: the GitHub name and display name a
+        program recorded, every ship under their Slack account with its hours, dates and links, and their rank. Many participants are
+        minors; their ships are public in Ships because they chose that. Slack ids, emails and transaction text are not shown, and
+        very small groups are added together.
+      </p>
+    </Section>
+
+    <Section title="Data and API" id="data">
+      <p class="flex flex-wrap gap-4">
+        <a class={link} href="/export/programs.csv">Programs (CSV)</a>
+        <a class={link} href="/export/countries.csv">Countries (CSV)</a>
+        <a class={link} href="/export/transactions.csv">Transactions (CSV)</a>
+        <a class={link} href="/status">Sources and freshness</a>
+      </p>
+      <p class="mt-3 text-muted-foreground">The read-only API runs beside the website:</p>
+      <ul class="mt-1 font-mono text-xs">
+        <li>GET /programs</li>
+        <li>GET /programs/&lt;slug&gt;</li>
+        <li>GET /programs/&lt;slug&gt;/activity</li>
+        <li>GET /countries</li>
+        <li>GET /stats</li>
+        <li>GET /health</li>
+      </ul>
+    </Section>
   </div>
 </Layout>

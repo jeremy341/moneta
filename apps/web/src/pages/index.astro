@@ -1,67 +1,147 @@
 ---
-import { feed, programEvents, programRows, siteCounts } from "@moneta/db";
+import { countryRows, feed, monthlyMoney, platformSeries, programRows, totals } from "@moneta/db";
 import BarList from "../components/BarList.astro";
-import Events from "../components/Events.astro";
+import Columns from "../components/charts-ssr/Columns.astro";
+import WorldMap from "../components/charts-ssr/WorldMap.astro";
+import Figures from "../components/Figures.astro";
 import HeroSearch from "../components/HeroSearch.astro";
-import Panel from "../components/Panel.astro";
-import Stats from "../components/Stats.astro";
+import Movers from "../components/Movers.astro";
+import ProgramTable from "../components/ProgramTable.astro";
+import Section from "../components/Section.astro";
 import { TransactionsTable } from "../components/tables";
 import Layout from "../layouts/Layout.astro";
-import { money, num, total } from "../lib/format";
+import { monthName, monthRange } from "../lib/dates";
+import { compactDollars, dollars, num, percent, total } from "../lib/format";
+import { countryName } from "../lib/geo";
+import { MONEY_IN, MONEY_OUT, SERIES } from "../lib/palette";
+import { onMonths } from "../lib/series";
+import { programTrends } from "../lib/trends";
 
-const [programs, latest, events, counts] = await Promise.all([programRows(), feed({}, 10), programEvents(), siteCounts()]);
-const byShips = programs.filter((p) => p.ships !== null).sort((a, b) => b.ships! - a.ships!);
-const asOf = (date: string | null) => (date ? `as of ${date}` : undefined);
-const link = "text-foreground underline underline-offset-4";
+const [all, programs, series, countries, money, latest, trends] = await Promise.all([
+  totals(),
+  programRows(),
+  platformSeries(),
+  countryRows(),
+  monthlyMoney(),
+  feed({}, 8),
+  programTrends(),
+]);
+
+const months = monthRange(series.map((s) => s.month));
+const labels = months.map(monthName);
+// HCB history starts years before the first ship; show both on the ship months.
+const moneyShown = money.filter((m) => m.month >= (months[0] ?? "9999"));
+const moneyMonths = monthRange(moneyShown.map((m) => m.month));
+const known = countries.filter((c) => c.code !== "??");
+const biggest = [...programs].filter((p) => p.ships).sort((a, b) => b.ships! - a.ships!).slice(0, 8);
+const withMoney = programs.filter((p) => p.orgSlug);
+// Money tiles only once HCB has been read; until then they would just say "-".
+const moneyReady = withMoney.some((p) => p.spentCents !== null && p.spentCents !== 0);
+const hasMonths = moneyShown.some((m) => m.in || m.out);
+// The four things people come for.
+const starts = [
+  ["Find a program", "Its ships, people and money", "/programs"],
+  ["Find a person", "Their ships and approved hours", "/people"],
+  ["Find a ship", "Search the projects people shipped", "/ships"],
+  ["See what is doing well", "Which programs rose or fell lately", "/performance"],
+] as const;
 ---
 
-<Layout title="Moneta remembers every dollar" sample={programs.some((p) => p.sample)} ownSearch>
-  <section class="pt-2 pb-14 text-center">
-    <h1 class="sr-only">Moneta</h1>
-    <canvas id="wordmark" class="mx-auto -my-3 h-32 w-full max-w-2xl sm:-my-6 sm:h-60" aria-hidden="true"></canvas>
-    <p class="mt-2 mb-7 text-xl tracking-tight text-muted-foreground sm:text-2xl">
-      Remembers <span class="text-foreground">every dollar</span> of every Hack Club YSWS.
-    </p>
-    <HeroSearch programs={programs} />
-    <p class="mt-4 text-muted-foreground">
-      Try <a class={link} href="/programs?q=sample">sample</a>, browse <a class={link} href="/programs">all programs</a>{" "}
-      or <a class={link} href="/feed">every transaction</a>.
-    </p>
-  </section>
+<Layout title="Moneta remembers every dollar">
+  <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">Moneta remembers every dollar</h1>
+  <p class="mt-2 mb-5 max-w-2xl text-base text-muted-foreground">
+    Hack Club's You Ship, We Ship (YSWS) programs reward you for building things. Look up any program, person or ship, and see where the money went.
+  </p>
+  <HeroSearch />
 
-  <div class="flex justify-center border-t pt-8">
-    <Stats
-      items={[
-        { title: "Programs", value: num(programs.length), note: `${programs.filter((p) => p.status === "live").length} live` },
-        { title: "Ships", value: num(total(programs.map((p) => p.ships))), note: asOf(counts.activityAsOf) },
-        { title: "Approved hours", value: num(total(programs.map((p) => p.hours))), note: asOf(counts.activityAsOf) },
-        { title: "Budget", value: money(total(programs.map((p) => p.budgetCents))), label: "estimate", note: asOf(counts.activityAsOf) },
-        { title: "Spent on HCB", value: money(total(programs.map((p) => p.spendCents))), label: "actual", note: asOf(counts.moneyAsOf) },
+  <nav aria-label="Start here" class="mt-6 grid grid-cols-2 gap-x-6 lg:grid-cols-4">
+    {
+      starts.map(([title, about, href]) => (
+        <a href={href} class="group border-t py-3 hover:border-foreground">
+          <span class="block text-base font-medium">
+            {title} <span aria-hidden="true" class="text-muted-foreground group-hover:text-foreground">→</span>
+          </span>
+          <span class="block text-xs text-muted-foreground">{about}</span>
+        </a>
+      ))
+    }
+  </nav>
+
+  <Movers />
+
+  {
+    all && (
+      <Figures
+        class="mt-8"
+        items={[
+          { title: "Programs", value: num(all.programs), href: "/programs" },
+          { title: "Ships", value: num(all.ships), href: "/ships" },
+          { title: "Shippers", value: num(all.shippers), href: "/people" },
+          { title: "Approved hours", value: num(all.hours), href: "/stats" },
+          { title: "Countries", value: num(all.countries), href: "/countries" },
+          ...(moneyReady
+            ? [
+                { title: "HCB money out", value: dollars(total(withMoney.map((p) => p.spentCents))), note: `${withMoney.length} programs`, href: "/feed" },
+                { title: "Left in HCB", value: dollars(total(withMoney.map((p) => p.balanceCents))) },
+              ]
+            : []),
+        ]}
+      />
+    )
+  }
+
+  <Section title="Biggest programs" note="Most approved ships, all time" href="/programs" action="All programs">
+    <ProgramTable programs={biggest} trends={trends} />
+  </Section>
+
+  <Section title="Ships per month" note="All programs. First-time shippers are approximate, and the newest month is not over." href="/stats" action="All stats">
+    <Columns
+      labels={labels}
+      mode="group"
+      series={[
+        { name: "Ships", color: SERIES[0], values: onMonths(months, series, (s) => s.ships) },
+        { name: "First-time shippers", color: SERIES[1], values: onMonths(months, series, (s) => s.firstTime) },
       ]}
     />
-  </div>
+  </Section>
 
-  <div class="grid gap-4 lg:grid-cols-3">
-    <Panel class="lg:col-span-2">
-      <div class="mb-3 flex items-baseline justify-between">
-        <h2 class="font-medium">Latest money movement</h2>
-        <a class="text-xs text-muted-foreground hover:text-foreground" href="/feed">Full feed →</a>
-      </div>
-      {latest.length ? <TransactionsTable transactions={latest} /> : <p class="text-muted-foreground">No HCB data.</p>}
-    </Panel>
-    <div class="grid content-start gap-4">
-      <Panel title="Most shipped">
-        <BarList rows={byShips.slice(0, 5).map((p) => ({ name: p.name, value: p.ships, text: num(p.ships), href: `/programs/${p.slug}` }))} />
-      </Panel>
-      <Panel title="Latest events">
-        <Events events={events.slice(0, 5)} />
-      </Panel>
+  <Section title="Where ships come from" note="Select a country for its page" href="/countries" action="All countries">
+    <div class="grid gap-8 lg:grid-cols-[2fr_1fr]">
+      <WorldMap values={new Map(countries.map((c) => [c.code, c.ships]))} />
+      <BarList
+        rows={known.slice(0, 10).map((c) => ({
+          name: countryName(c.code),
+          value: c.ships,
+          text: num(c.ships),
+          href: `/countries/${c.code.toLowerCase()}`,
+          tip: all ? `${percent(c.ships / all.ships)} of all ships` : undefined,
+        }))}
+      />
     </div>
-  </div>
+  </Section>
+
+  {/* Nothing to show until HCB has been read. */}
+  {
+    hasMonths && (
+      <Section title="Money in and out" note="HCB organizations matched to a program by name" href="/stats?tab=money" action="Money stats">
+        <Columns
+          labels={moneyMonths.map(monthName)}
+          mode="group"
+          format={(cents) => dollars(cents)}
+          axis={compactDollars}
+          series={[
+            { name: "In", color: MONEY_IN, values: onMonths(moneyMonths, moneyShown, (m) => m.in) },
+            { name: "Out", color: MONEY_OUT, values: onMonths(moneyMonths, moneyShown, (m) => m.out) },
+          ]}
+        />
+      </Section>
+    )
+  }
+  {
+    latest.length > 0 && (
+      <Section title="Latest transactions" href="/feed" action="Every transaction">
+        <TransactionsTable transactions={latest} />
+      </Section>
+    )
+  }
 </Layout>
-
-<script>
-  import { dotField, word } from "../lib/dots";
-
-  dotField(document.getElementById("wordmark") as HTMLCanvasElement, { layout: word("MONETA"), reach: 90, push: 22 });
-</script>

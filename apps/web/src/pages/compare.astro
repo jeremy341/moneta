@@ -1,70 +1,139 @@
 ---
-import { getProgram, programRows, weeklyActivity } from "@moneta/db";
-import { Button } from "@/components/ui/button";
-import BarList from "../components/BarList.astro";
-import Panel from "../components/Panel.astro";
+import { allProgramCountries, allProgramStats, monthlyByProgram, monthlyMoney, programRows, schema, type ProgramRow } from "@moneta/db";
+import Columns from "../components/charts-ssr/Columns.astro";
+import Lines from "../components/charts-ssr/Lines.astro";
+import Section from "../components/Section.astro";
 import { CompareTable } from "../components/tables";
-import { CompareChart } from "../components/viz/compare-chart";
 import Layout from "../layouts/Layout.astro";
-import { dash, money, num } from "../lib/format";
+import { monthRange } from "../lib/dates";
+import { compactDollars, decimal, dollars, money, num } from "../lib/format";
+import { countryName } from "../lib/geo";
+import { OTHER, SERIES } from "../lib/palette";
 
+const MAX = 4;
 const programs = await programRows();
-const pick = (key: string, fallback: number) =>
-  programs.find((p) => p.slug === Astro.url.searchParams.get(key)) ?? programs[fallback];
-const chosen = [pick("a", 0), pick("b", 1)].filter((p) => p !== undefined);
+const bySize = [...programs].sort((a, b) => (b.ships ?? 0) - (a.ships ?? 0));
+const asked = [...new Set(Astro.url.searchParams.getAll("p"))].flatMap((slug) => programs.find((p) => p.slug === slug) ?? []);
+// With one program picked, put the biggest other one beside it.
+const chosen = (asked.length >= 2 ? asked : [...asked, ...bySize.filter((p) => !asked.includes(p))].slice(0, 2)).slice(0, MAX);
 
-const series = await Promise.all(
-  chosen.map(async (p) => weeklyActivity((await getProgram(p.slug))!.id)),
+const [months, countryRows, stats, ledgers] = await Promise.all([
+  monthlyByProgram(),
+  allProgramCountries(),
+  allProgramStats(),
+  Promise.all(chosen.map((p) => monthlyMoney(p.id))),
+]);
+
+// Each program on its own clock: month 1 is its first month with ships.
+const runs = chosen.map((p) => {
+  const mine = months.filter((r) => r.programId === p.id);
+  return monthRange(mine.map((r) => r.month)).map((m) => ({ month: m, ...(mine.find((r) => r.month === m) ?? { ships: 0, hours: 0 }) }));
+});
+const length = Math.max(0, ...runs.map((r) => r.length));
+const labels = Array.from({ length }, (_, i) => `Month ${i + 1}`);
+const line = (values: number[]) => labels.map((_, i) => values[i] ?? null);
+const cumulative = (values: number[]) => values.reduce<number[]>((acc, v) => [...acc, (acc.at(-1) ?? 0) + v], []);
+const seriesOf = (pick: (run: (typeof runs)[number], i: number) => number[]) =>
+  chosen.map((p, i) => ({ name: p.name, color: SERIES[i]!, values: line(pick(runs[i]!, i)) }));
+const spentRuns = chosen.map((_, i) =>
+  cumulative(runs[i]!.map((r) => ledgers[i]!.filter((m) => (r === runs[i]![0] ? m.month <= r.month : m.month === r.month)).reduce((n, m) => n + m.out, 0))),
 );
-const names = chosen.map((p) => p.name);
 
-const facts: [string, (p: (typeof programs)[number]) => string][] = [
-  ["Status", (p) => p.status ?? dash],
-  ["Category", (p) => p.category ?? dash],
+// The countries that matter to these programs, everything else added together.
+const mine = countryRows.filter((r) => chosen.some((p) => p.id === r.programId) && r.country !== "??");
+const sums = new Map<string, number>();
+for (const r of mine) sums.set(r.country, (sums.get(r.country) ?? 0) + r.ships);
+const top = [...sums].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([code]) => code);
+const countrySeries = [
+  ...top.map((code, i) => ({
+    name: countryName(code),
+    color: SERIES[i]!,
+    values: chosen.map((p) => mine.find((r) => r.programId === p.id && r.country === code)?.ships ?? 0),
+  })),
+  {
+    name: "Other",
+    color: OTHER,
+    values: chosen.map((p) => countryRows.filter((r) => r.programId === p.id && !top.includes(r.country)).reduce((n, r) => n + r.ships, 0)),
+  },
+];
+
+const bucketShares = chosen.map((p, i) => {
+  const buckets = stats.find((s) => s.programId === p.id)?.hourBuckets ?? [];
+  const total = buckets.reduce((a, b) => a + b, 0);
+  return { name: p.name, color: SERIES[i]!, values: schema.HOUR_BUCKETS.map((_, j) => (total ? ((buckets[j] ?? 0) / total) * 100 : 0)) };
+});
+
+const facts: [string, (p: ProgramRow) => string][] = [
+  ["Catalog status", (p) => p.status ?? "-"],
+  ["First ship approved", (p) => p.firstApproved ?? "-"],
   ["Ships", (p) => num(p.ships)],
   ["Approved hours", (p) => num(p.hours)],
-  ["Rate (published)", (p) => (p.rateCents === null ? dash : `${money(p.rateCents)}/h`)],
-  ["Budget (estimate)", (p) => money(p.budgetCents)],
-  ["HCB spending (actual)", (p) => money(p.spendCents)],
-  ["Cost per approved hour", (p) => money(p.costPerHourCents)],
+  ["Shippers", (p) => num(p.shippers)],
+  ["Countries", (p) => num(p.countries)],
+  ["Hours per ship", (p) => decimal(p.ships && p.hours !== null ? p.hours / p.ships : null)],
+  ["GitHub stars", (p) => num(p.stars)],
+  ["Budget (estimate)", (p) => dollars(p.budgetCents)],
+  ["HCB money out (actual)", (p) => dollars(p.spentCents)],
+  ["Out per approved hour", (p) => money(p.costPerHourCents)],
+  ["Out per ship", (p) => money(p.costPerShipCents)],
+  ["Balance now", (p) => dollars(p.balanceCents)],
+  ["Fines, net", (p) => dollars(p.fineCents)],
 ];
 ---
 
-<Layout title="Compare · Moneta" sample={programs.some((p) => p.sample)}>
-  <h1 class="mb-4 text-2xl font-semibold tracking-tight">Compare</h1>
+<Layout title="Compare · Moneta">
+  <h1 class="text-2xl font-semibold tracking-tight">Compare</h1>
+  <p class="mb-4 text-muted-foreground">Up to four programs, each counted from its own first month.</p>
 
-  <form class="mb-6 flex flex-wrap items-center gap-2">
+  <form class="flex flex-wrap items-center gap-2">
     {
-      ["a", "b"].map((key, i) => (
-        <select name={key} aria-label={`Program ${i + 1}`} class="h-8 rounded-lg border border-input bg-background px-2.5">
-          {programs.map((p) => (
+      Array.from({ length: MAX }, (_, i) => (
+        <select name="p" aria-label={`Program ${i + 1}`} class="h-8 w-full rounded-md border border-input bg-background px-2 sm:w-52">
+          <option value="">{i < 2 ? "Pick a program" : "Add another"}</option>
+          {bySize.map((p) => (
             <option value={p.slug} selected={p.slug === chosen[i]?.slug}>{p.name}</option>
           ))}
         </select>
       ))
     }
-    <Button type="submit">Compare</Button>
+    <button class="h-8 cursor-pointer rounded-md bg-primary px-3 font-medium text-primary-foreground">Compare</button>
   </form>
 
-  {
-    chosen.length === 2 && (
-      <div class="grid gap-4 lg:grid-cols-2">
-        <Panel class="lg:col-span-2">
-          <CompareTable programs={chosen} rows={facts.map(([name, value]) => ({ name, values: chosen.map(value) }))} />
-        </Panel>
-        <Panel class="lg:col-span-2">
-          <CompareChart client:visible title="Ships" names={names} values={series.map((s) => s.map((w) => w.ships))} />
-        </Panel>
-        <Panel class="lg:col-span-2">
-          <CompareChart client:visible title="Approved hours" names={names} values={series.map((s) => s.map((w) => w.hours))} />
-        </Panel>
-        <Panel title="Budget" note="Estimate">
-          <BarList rows={chosen.map((p) => ({ name: p.name, value: p.budgetCents, text: money(p.budgetCents), estimate: true }))} />
-        </Panel>
-        <Panel title="HCB spending" note="Actual">
-          <BarList rows={chosen.map((p) => ({ name: p.name, value: p.spendCents, text: money(p.spendCents) }))} />
-        </Panel>
+  <Section title="Side by side">
+    <div class="overflow-x-auto">
+      <CompareTable programs={chosen} rows={facts.map(([name, value]) => ({ name, values: chosen.map(value) }))} />
+    </div>
+  </Section>
+  <Section title="Ships per month">
+    <Lines labels={labels} series={seriesOf((run) => run.map((r) => r.ships))} />
+  </Section>
+  <Section title="Running totals">
+    <div class="grid gap-8 lg:grid-cols-2">
+      <div>
+        <h3 class="mb-2 text-xs text-muted-foreground">Ships</h3>
+        <Lines labels={labels} series={seriesOf((run) => cumulative(run.map((r) => r.ships)))} />
       </div>
-    )
-  }
+      <div>
+        <h3 class="mb-2 text-xs text-muted-foreground">Approved hours</h3>
+        <Lines labels={labels} series={seriesOf((run) => cumulative(run.map((r) => r.hours)))} />
+      </div>
+    </div>
+  </Section>
+  <Section title="HCB money out, running total" note="Money spent before the first ship is counted in month 1. A flat zero line can mean there is no matched organization.">
+    <Lines labels={labels} format={dollars} axis={compactDollars} series={seriesOf((_, i) => spentRuns[i]!)} />
+  </Section>
+  <div class="grid gap-x-10 lg:grid-cols-2">
+    <Section title="Where ships come from">
+      <Columns labels={chosen.map((p) => p.name)} series={countrySeries} mode="share" />
+    </Section>
+    <Section title="How long projects took" note="Share of each program's ships">
+      <Columns
+        labels={schema.HOUR_BUCKETS.map((b) => b.label)}
+        mode="group"
+        format={(n) => `${n.toFixed(1)}%`}
+        axis={(n) => `${Math.round(n)}%`}
+        series={bucketShares}
+      />
+    </Section>
+  </div>
 </Layout>

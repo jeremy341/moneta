@@ -1,0 +1,72 @@
+---
+import { programRows, siteCounts, sourceStatus } from "@moneta/db";
+import Section from "../components/Section.astro";
+import Layout from "../layouts/Layout.astro";
+import { num } from "../lib/format";
+
+const [sources, programs, counts] = await Promise.all([sourceStatus(), programRows(), siteCounts()]);
+const names: Record<string, [name: string, what: string]> = {
+  ships: ["Ships", "approved projects, hours, countries, shipper counts"],
+  catalog: ["YSWS Catalog", "status, description, links, opening and deadline"],
+  hcb: ["HCB", "organizations and their ledger lines"],
+  fines: ["Fines, via Ships", "fines charged to programs"],
+  events: ["Hack Club Events", "event titles and times"],
+};
+const have = (pick: (p: (typeof programs)[number]) => unknown) => programs.filter((p) => pick(p) !== null).length;
+const coverage = [
+  ["Approved ships", have((p) => p.ships)],
+  ["In the YSWS Catalog", have((p) => p.status)],
+  ["HCB organization matched", have((p) => p.orgSlug)],
+  ["Fines recorded", have((p) => p.fineCents)],
+] as const;
+---
+
+<Layout title="Data sources · Moneta">
+  <h1 class="text-2xl font-semibold tracking-tight">Data sources</h1>
+  <p class="text-muted-foreground">
+    What was read, and when. Pages use only this stored copy: a visit never calls another service.
+  </p>
+
+  <Section title="Last import">
+    <div class="overflow-x-auto">
+      <table class="w-full tabular-nums">
+        <thead class="text-xs text-muted-foreground">
+          <tr class="border-b">
+            <th class="py-2 text-left font-normal">Source</th>
+            <th class="px-3 py-2 text-left font-normal max-md:hidden">What we take</th>
+            <th class="px-3 py-2 text-right font-normal">Rows read</th>
+            <th class="py-2 pl-3 text-right font-normal">Read at (UTC)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sources.map((s) => (
+            <tr class="border-b border-border/60">
+              <td class="py-2"><a class="underline-offset-4 hover:underline" href={s.url} rel="noreferrer">{names[s.source]?.[0] ?? s.source}</a></td>
+              <td class="px-3 py-2 text-muted-foreground max-md:hidden">{names[s.source]?.[1]}</td>
+              <td class="px-3 py-2 text-right">{num(s.rows)}</td>
+              <td class="py-2 pl-3 text-right">{s.at.toISOString().slice(0, 16).replace("T", " ")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </Section>
+
+  <Section title="Coverage" note={`Out of ${counts.programs} programs. A source that misses a program leaves a dash, not a zero.`}>
+    <ul>
+      {coverage.map(([name, n]) => (
+        <li class="flex justify-between border-b border-border/60 py-2 tabular-nums">
+          <span>{name}</span>
+          <span>{num(n)}</span>
+        </li>
+      ))}
+    </ul>
+  </Section>
+
+  <Section title="Not collected yet" note="Planned in the spec, not read by any importer">
+    <p class="text-muted-foreground">
+      Shop items and hourly rates from program websites, the Hackathons API, Wayback and archive.hackclub.com, GitHub repository
+      details, and Hackatime.
+    </p>
+  </Section>
+</Layout>

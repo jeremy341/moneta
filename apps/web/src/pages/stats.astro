@@ -1,102 +1,290 @@
 ---
-import { moneyByType, programEvents, programRows, weeklyActivity, weeklyMoney } from "@moneta/db";
+import {
+  allProgramStats,
+  budgetCents,
+  cohorts,
+  countryMonths,
+  finesList,
+  moneyByType,
+  monthlyByProgram,
+  monthlyFines,
+  monthlyMoney,
+  transfersIn,
+  platformSeries,
+  programRows,
+  programsPerShipper,
+  schema,
+  topFlows,
+} from "@moneta/db";
 import BarList from "../components/BarList.astro";
-import Events from "../components/Events.astro";
-import Panel from "../components/Panel.astro";
-import Segmented from "../components/Segmented.astro";
-import Stats from "../components/Stats.astro";
-import { ActivityChart } from "../components/viz/activity-chart";
-import { MoneyChart } from "../components/viz/money-chart";
+import Columns from "../components/charts-ssr/Columns.astro";
+import Heatmap from "../components/charts-ssr/Heatmap.astro";
+import Lines from "../components/charts-ssr/Lines.astro";
+import Scatter from "../components/charts-ssr/Scatter.astro";
+import Treemap from "../components/charts-ssr/Treemap.astro";
+import Section from "../components/Section.astro";
+import Tabs from "../components/Tabs.astro";
 import { MoneyFlow } from "../components/viz/money-flow";
 import Layout from "../layouts/Layout.astro";
-import { flow, money, num, total } from "../lib/format";
+import { monthName, monthRange } from "../lib/dates";
+import { compactDollars, dollars, flow, num, percent, typeName } from "../lib/format";
+import { MONEY_IN, MONEY_OUT, OTHER, SERIES } from "../lib/palette";
+import { onMonths } from "../lib/series";
 
-const views = [["activity", "Activity"], ["money", "Money"], ["programs", "Programs"]] as const;
+const views = [
+  ["growth", "Growth"],
+  ["programs", "Programs"],
+  ["shippers", "Shippers"],
+  ["money", "Money"],
+] as const;
 const asked = Astro.url.searchParams.get("tab");
-const view = views.find(([id]) => id === asked)?.[0] ?? "activity";
+const view = views.find(([id]) => id === asked)?.[0] ?? "growth";
 
-const programs = await programRows();
-const activity = view === "activity" ? await weeklyActivity() : [];
-const events = view === "activity" ? await programEvents() : [];
-const weeks = view === "money" ? await weeklyMoney() : [];
+const [programs, series] = await Promise.all([programRows(), platformSeries()]);
+const months = monthRange(series.map((s) => s.month));
+const labels = months.map(monthName);
+const on = (value: (row: (typeof series)[number]) => number) => onMonths(months, series, value);
+const cumulative = (values: number[]) => values.reduce<number[]>((acc, v) => [...acc, (acc.at(-1) ?? 0) + v], []);
+
+// Programs
+const byProgram = view === "programs" ? await monthlyByProgram() : [];
+const topFive = [...programs].filter((p) => p.ships).sort((a, b) => b.ships! - a.ships!).slice(0, 5);
+const stacks = topFive.map((p, i) => ({
+  name: p.name,
+  color: SERIES[i]!,
+  values: onMonths(months, byProgram.filter((r) => r.programId === p.id), (r) => r.ships),
+}));
+const rest = on((s) => s.ships).map((total, i) => total - stacks.reduce((sum, s) => sum + s.values[i]!, 0));
+const stats = view === "programs" ? await allProgramStats() : [];
+const buckets = schema.HOUR_BUCKETS.map((_, i) => stats.reduce((n, s) => n + (s.hourBuckets[i] ?? 0), 0));
+const hosts = new Map<string, number>();
+for (const s of stats) for (const [host, n] of Object.entries(s.codeHosts)) hosts.set(host, (hosts.get(host) ?? 0) + n);
+const inTreemap = [...programs].filter((p) => p.hours).sort((a, b) => b.hours! - a.hours!).slice(0, 80);
+
+// Shippers
+const groups = view === "shippers" ? await cohorts() : [];
+const span = Math.max(0, ...groups.map((g) => g.active.length));
+// The first quarter is always 100%, so the chart starts one quarter later and the colours can spread.
+const cohortRows = groups
+  .filter((g) => g.active.length > 1)
+  .map((g) => {
+    const size = g.active[0] ?? 0;
+    const later = g.active.slice(1);
+    return {
+      label: `${g.quarter}, ${num(size)}`,
+      values: Array.from({ length: span - 1 }, (_, i) => (i < later.length ? ((later[i] ?? 0) / (size || 1)) * 100 : null)),
+      tips: later.map((n) => (n < 5 ? "fewer than 5 people" : `${percent(n / (size || 1))} (${num(n)} of ${num(size)})`)),
+    };
+  });
+const perShipper = view === "shippers" ? await programsPerShipper() : [];
+const shippers = perShipper.reduce((a, b) => a + b, 0);
+const flows = view === "shippers" ? await topFlows(20) : [];
+const countryRowsByMonth = view === "shippers" ? await countryMonths() : [];
+const countriesActive = months.map((m) => new Set(countryRowsByMonth.filter((r) => r.month === m && r.country !== "??").map((r) => r.country)).size);
+
+// Money
+const money = view === "money" ? await monthlyMoney() : [];
 const byType = view === "money" ? await moneyByType() : [];
+const fineMonths = view === "money" ? await monthlyFines() : [];
+const fineLines = view === "money" ? await finesList() : [];
 
-const href = (slug: string) => `/programs/${slug}`;
-const live = programs.filter((p) => p.status === "live").length;
-const withHcb = programs.filter((p) => p.spendCents !== null).length;
-const countBy = (key: (p: (typeof programs)[number]) => string | null) =>
-  Object.entries(Object.groupBy(programs, (p) => key(p) ?? "unknown"))
-    .map(([name, list]) => ({ name, value: list!.length, text: String(list!.length) }))
-    .sort((a, b) => b.value - a.value);
+// Which funds pay which programs, from transfers between HCB organizations.
+const incoming = view === "money" ? await transfersIn() : [];
+const biggest = (key: "other" | "program", limit: number) => {
+  const sums = new Map<string, number>();
+  for (const t of incoming) sums.set(t[key], (sums.get(t[key]) ?? 0) + t.cents);
+  return new Set([...sums].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([name]) => name));
+};
+const funders = biggest("other", 8);
+const funded = biggest("program", 12);
+const funding = incoming.filter((t) => funders.has(t.other) && funded.has(t.program));
+const fundingNodes = [
+  ...[...new Set(funding.map((t) => t.other))].map((name) => ({ name: `From ${name}` })),
+  ...[...new Set(funding.map((t) => t.program))].map((name) => ({ name })),
+];
+const fundingLinks = funding.map((t) => ({ source: `From ${t.other}`, target: t.program, value: t.cents / 100 }));
+const moneyShown = money.filter((m) => m.month >= (months[0] ?? "9999"));
+const moneyMonths = monthRange(moneyShown.map((m) => m.month));
+const withMoney = programs.filter((p) => p.orgSlug);
+const fineBy = new Map<string, { slug: string; cents: number }>();
+for (const f of fineLines) {
+  if (!f.program || !f.slug) continue;
+  const row = fineBy.get(f.program) ?? fineBy.set(f.program, { slug: f.slug, cents: 0 }).get(f.program)!;
+  row.cents += f.amountCents;
+}
+const ranked = (pick: (p: (typeof programs)[number]) => number | null) =>
+  withMoney.filter((p) => (pick(p) ?? 0) > 0).sort((a, b) => pick(b)! - pick(a)!).slice(0, 15);
 ---
 
-<Layout title="Stats · Moneta" sample={programs.some((p) => p.sample)}>
-  <h1 class="mb-6 text-2xl font-semibold tracking-tight">Stats</h1>
-  <Stats
-    items={[
-      { title: "Programs", value: num(programs.length), note: `${live} live` },
-      { title: "Ships", value: num(total(programs.map((p) => p.ships))) },
-      { title: "Approved hours", value: num(total(programs.map((p) => p.hours))) },
-      { title: "Budget", value: money(total(programs.map((p) => p.budgetCents))), label: "estimate" },
-      {
-        title: "HCB spending",
-        value: money(total(programs.map((p) => p.spendCents))),
-        label: "actual",
-        note: `${withHcb} of ${programs.length} programs`,
-      },
-    ]}
-  />
-
-  <Segmented options={views} active={view} />
+<Layout title="Stats · Moneta">
+  <h1 class="text-2xl font-semibold tracking-tight">Stats</h1>
+  <p class="text-muted-foreground">All programs together.</p>
+  <Tabs class="mt-4" options={views} active={view} />
 
   {
-    view === "activity" && (
-      <div class="grid gap-4">
-        <Panel>
-          <ActivityChart client:visible weeks={activity} measures={["ships", "hours"]} />
-        </Panel>
-        <Panel title="Latest events">
-          <Events events={events.slice(0, 8)} />
-        </Panel>
-      </div>
-    )
-  }
-
-  {
-    view === "money" && (
-      <div class="grid gap-4 lg:grid-cols-2">
-        <Panel class="lg:col-span-2">
-          <MoneyChart client:visible weeks={weeks} />
-        </Panel>
-        <Panel class="lg:col-span-2">
-          <MoneyFlow client:visible {...flow(byType, "Programs")} />
-        </Panel>
-        <Panel title="Budget" note="Approved hours × $8.50, estimate">
-          <BarList rows={programs.map((p) => ({ name: p.name, value: p.budgetCents, text: money(p.budgetCents), href: href(p.slug), estimate: true }))} />
-        </Panel>
-        <Panel title="HCB spending" note="Actual. A dash means no transparent org">
-          <BarList rows={programs.map((p) => ({ name: p.name, value: p.spendCents, text: money(p.spendCents), href: href(p.slug) }))} />
-        </Panel>
-      </div>
+    view === "growth" && (
+      <>
+        <Section title="Ships per month" note="Counted by approval date, and reviews often come in batches, so a tall month is not always a busy one. The newest month is not over yet">
+          <Columns labels={labels} series={[{ name: "Ships", color: SERIES[0], values: on((s) => s.ships) }]} />
+        </Section>
+        <Section title="Approved hours per month">
+          <Columns labels={labels} series={[{ name: "Approved hours", color: SERIES[2], values: on((s) => s.hours) }]} />
+        </Section>
+        <Section title="New and returning shippers" note="Approximate. Returning means an approved ship in an earlier month.">
+          <Columns
+            labels={labels}
+            series={[
+              { name: "Returning", color: SERIES[0], values: on((s) => s.shippers - s.firstTime) },
+              { name: "First time", color: SERIES[1], values: on((s) => s.firstTime) },
+            ]}
+          />
+        </Section>
+        <div class="grid gap-x-10 lg:grid-cols-2">
+          <Section title="Programs with ships" note="Programs that had at least one approval that month">
+            <Columns labels={labels} series={[{ name: "Programs", color: SERIES[3], values: on((s) => s.programs) }]} height={180} />
+          </Section>
+          <Section title="Programs starting" note="By the month of their first approved ship">
+            <Columns labels={labels} series={[{ name: "New programs", color: SERIES[4], values: on((s) => s.newPrograms) }]} height={180} />
+          </Section>
+        </div>
+        <Section title="Totals over time">
+          <div class="grid gap-8 lg:grid-cols-2">
+            <Lines labels={labels} series={[{ name: "Ships", color: SERIES[0], values: cumulative(on((s) => s.ships)) }]} />
+            <Lines labels={labels} series={[{ name: "Approved hours", color: SERIES[2], values: cumulative(on((s) => s.hours)) }]} />
+          </div>
+        </Section>
+      </>
     )
   }
 
   {
     view === "programs" && (
-      <div class="grid gap-4 lg:grid-cols-2">
-        <Panel title="Ships by program">
-          <BarList rows={programs.map((p) => ({ name: p.name, value: p.ships, text: num(p.ships), href: href(p.slug) }))} />
-        </Panel>
-        <Panel title="Approved hours by program">
-          <BarList rows={programs.map((p) => ({ name: p.name, value: p.hours, text: num(p.hours), href: href(p.slug) }))} />
-        </Panel>
-        <Panel title="Programs by category">
-          <BarList rows={countBy((p) => p.category)} />
-        </Panel>
-        <Panel title="Programs by time tracker">
-          <BarList rows={countBy((p) => p.tracker)} />
-        </Panel>
-      </div>
+      <>
+        <Section title="Approved hours by program" note="The 80 biggest. Area is hours.">
+          <Treemap items={inTreemap.map((p) => ({ name: p.name, value: Math.round(p.hours!), href: `/programs/${p.slug}`, tip: `${p.name}\n${num(p.hours)} hours, ${num(p.ships)} ships` }))} />
+        </Section>
+        <Section title="Who made up each month" note="The five biggest programs and everyone else">
+          <Columns labels={labels} series={[...stacks, { name: "All others", color: OTHER, values: rest }]} height={260} />
+        </Section>
+        <Section title="The same, as shares">
+          <Columns labels={labels} series={[...stacks, { name: "All others", color: OTHER, values: rest }]} mode="share" />
+        </Section>
+        <div class="grid gap-x-10 lg:grid-cols-2">
+          <Section title="Hours per project">
+            <BarList rows={schema.HOUR_BUCKETS.map((b, i) => ({ name: b.label, value: buckets[i]!, text: num(buckets[i]!) }))} />
+          </Section>
+          <Section title="Where the code lives">
+            <BarList rows={[...hosts].sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name, value: n, text: num(n) }))} />
+          </Section>
+        </div>
+      </>
+    )
+  }
+
+  {
+    view === "shippers" && (
+      <>
+        <Section title="Who comes back" note="Approximate. Each row is the people who first shipped in that quarter, and how many they were. Each square is the share who shipped again that many quarters later.">
+          <Heatmap
+            labelWidth="7.5rem"
+            columns={Array.from({ length: Math.max(0, span - 1) }, (_, i) => `+${i + 1}`)}
+            rows={cohortRows}
+          />
+        </Section>
+        <div class="grid gap-x-10 lg:grid-cols-2">
+          <Section title="Programs per shipper" note="Approximate. How many different programs one person shipped to.">
+            <BarList
+              rows={perShipper.map((n, i) => ({
+                name: i === 4 ? "5 or more programs" : `${i + 1} program${i ? "s" : ""}`,
+                value: n,
+                text: `${num(n)} (${percent(n / shippers)})`,
+              }))}
+            />
+          </Section>
+          <Section title="Countries active per month">
+            <Columns labels={labels} series={[{ name: "Countries", color: SERIES[3], values: countriesActive }]} height={160} />
+          </Section>
+        </div>
+        <Section title="Most common first step" note="Approximate. First program, then the second one.">
+          <BarList rows={flows.map((f) => ({ name: `${f.from}, then ${f.to}`, value: f.shippers, text: num(f.shippers) }))} />
+        </Section>
+      </>
+    )
+  }
+
+  {
+    view === "money" && (
+      <>
+        <p class="mt-4 text-xs text-muted-foreground">
+          {withMoney.length} of {programs.length} programs have an HCB organization matched by name. The rest are not in these totals.
+        </p>
+        <Section title="Money in and out per month">
+          <Columns
+            labels={moneyMonths.map(monthName)}
+            mode="group"
+            format={dollars}
+            axis={compactDollars}
+            series={[
+              { name: "In", color: MONEY_IN, values: onMonths(moneyMonths, moneyShown, (m) => m.in) },
+              { name: "Out", color: MONEY_OUT, values: onMonths(moneyMonths, moneyShown, (m) => m.out) },
+            ]}
+          />
+        </Section>
+        <Section title="Money against work, per program" note="A dot above the line paid out more than $8.50 per approved hour">
+          <Scatter
+            xLabel="approved hours"
+            yLabel="HCB money out in dollars"
+            line={{ slope: 8.5, label: "$8.50 per hour" }}
+            points={withMoney.map((p) => ({
+              x: p.hours ?? 0,
+              y: (p.spentCents ?? 0) / 100,
+              name: p.name,
+              href: `/programs/${p.slug}`,
+              tip: `${p.name}\n${num(p.hours)} hours\n${dollars(p.spentCents)} out\nBudget estimate ${dollars(budgetCents(p.hours ?? 0))}`,
+            }))}
+          />
+        </Section>
+        {funding.length > 0 && (
+          <Section title="Where program money comes from" note="Transfers into program organizations, all time. The eight biggest sources and the twelve programs that received most.">
+            <MoneyFlow client:load heading={false} nodes={fundingNodes} links={fundingLinks} />
+          </Section>
+        )}
+        <Section title="Flow by kind of transaction">
+          <MoneyFlow client:load {...flow(byType, "Programs")} />
+        </Section>
+        <div class="grid gap-x-10 lg:grid-cols-2">
+          <Section title="Most money out">
+            <BarList rows={ranked((p) => p.spentCents).map((p) => ({ name: p.name, value: p.spentCents, text: dollars(p.spentCents), href: `/programs/${p.slug}`, color: MONEY_OUT }))} />
+          </Section>
+          <Section title="Biggest balances now">
+            <BarList rows={ranked((p) => p.balanceCents).map((p) => ({ name: p.name, value: p.balanceCents, text: dollars(p.balanceCents), href: `/programs/${p.slug}` }))} />
+          </Section>
+          <Section title="Lines by kind">
+            <BarList rows={[...byType].sort((a, b) => b.lines - a.lines).map((t) => ({ name: typeName(t.type), value: t.lines, text: num(t.lines) }))} />
+          </Section>
+          <Section title="Most fines" note="Charged minus given back, from the fines ledger">
+            <BarList
+              rows={[...fineBy]
+                .sort((a, b) => b[1].cents - a[1].cents)
+                .slice(0, 12)
+                .map(([name, f]) => ({ name, value: f.cents, text: dollars(f.cents), href: `/programs/${f.slug}`, color: MONEY_OUT }))}
+            />
+          </Section>
+        </div>
+        <Section title="Fines per month">
+          <Columns
+            labels={monthRange(fineMonths.map((f) => f.month)).map(monthName)}
+            mode="group"
+            format={dollars}
+            axis={compactDollars}
+            height={180}
+            series={[
+              { name: "Charged", color: MONEY_OUT, values: onMonths(monthRange(fineMonths.map((f) => f.month)), fineMonths, (f) => f.charged) },
+              { name: "Given back", color: MONEY_IN, values: onMonths(monthRange(fineMonths.map((f) => f.month)), fineMonths, (f) => f.returned) },
+            ]}
+          />
+        </Section>
+      </>
     )
   }
 </Layout>

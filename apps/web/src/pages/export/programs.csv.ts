@@ -8,7 +8,15 @@ export const GET: APIRoute = async () => {
   const programs = await programRows();
   return csvResponse(
     "moneta-programs.csv",
-    ["slug", "name", "status", "category", "starts", "ends", "ships", "approved_hours", "rate_usd_published", "budget_usd_estimate", "hcb_spending_usd_actual", "sample_data"],
-    programs.map((p) => [p.slug, p.name, p.status, p.category, p.startsAt, p.endsAt, p.ships, p.hours, usd(p.rateCents), usd(p.budgetCents), usd(p.spendCents), p.sample]),
+    [
+      "slug", "name", "catalog_status", "first_ship_approved", "last_ship_approved", "ships", "approved_hours", "shippers",
+      "countries", "github_stars", "budget_usd_estimate", "hcb_org_matched_by_name", "hcb_money_out_usd_actual",
+      "hcb_balance_usd_actual", "fines_net_usd_actual",
+    ],
+    programs.map((p) => [
+      p.slug, p.name, p.status, p.firstApproved, p.lastApproved, p.ships, p.hours, p.shippers,
+      p.countries, p.stars, usd(p.budgetCents), p.orgSlug, usd(p.spentCents),
+      usd(p.balanceCents), usd(p.fineCents),
+    ]),
   );
 };

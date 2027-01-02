@@ -1,68 +1,37 @@
 ---
-// What the same item costs in different programs.
-import { allShopItems, programRows } from "@moneta/db";
-import Panel from "../components/Panel.astro";
+// What the same item costs in different programs. No importer fills this yet.
+import { allShopItems } from "@moneta/db";
+import Section from "../components/Section.astro";
 import Layout from "../layouts/Layout.astro";
-import { dash, money, num } from "../lib/format";
+import { num } from "../lib/format";
 
-const search = Astro.url.searchParams.get("q")?.trim() ?? "";
-const [items, programs] = await Promise.all([allShopItems(), programRows()]);
-const rates = new Map(programs.map((p) => [p.slug, p.rateCents]));
-
-const groups = Object.values(
-  Object.groupBy(
-    items.filter((i) => i.name.toLowerCase().includes(search.toLowerCase())),
-    (i) => i.name.toLowerCase(),
-  ),
-).map((offers) => {
-  const hours = offers!.filter((o) => o.currency === "hours").map((o) => o.price);
-  return { name: offers![0]!.name, offers: offers!, best: hours.length > 1 ? Math.min(...hours) : null };
-});
+const items = await allShopItems();
+const groups = Object.values(Object.groupBy(items, (i) => i.name.toLowerCase())).map((offers) => offers!);
 ---
 
-<Layout title="Shop · Moneta" sample={programs.some((p) => p.sample)}>
+<Layout title="Shop · Moneta">
   <h1 class="text-2xl font-semibold tracking-tight">Shop</h1>
-  <p class="mb-4 text-muted-foreground">
-    What the same item takes in each program. Dollar values are estimates: hours × the program's latest published rate.
-  </p>
-
-  <form class="mb-4 flex gap-2">
-    <input
-      type="search"
-      name="q"
-      value={search}
-      placeholder="Filter items"
-      aria-label="Filter items"
-      class="h-8 w-64 rounded-lg border border-input bg-background px-2.5"
-    />
-    <button class="h-8 cursor-pointer rounded-lg bg-primary px-3 font-medium text-primary-foreground">Filter</button>
-  </form>
+  <p class="text-muted-foreground">What the same item takes in each program.</p>
 
   {
     groups.length === 0 ? (
-      <p class="text-muted-foreground">No items found.</p>
+      <p class="mt-6 max-w-2xl">
+        No shop items have been collected. Each program publishes its shop on its own website, and there is no shared API for them, so
+        this needs a separate importer per program.
+      </p>
     ) : (
-      <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {groups.map((group) => (
-          <Panel title={group.name}>
-            <ul>
-              {group.offers.map((offer) => {
-                const rate = rates.get(offer.slug) ?? null;
-                return (
-                  <li class="flex items-baseline gap-2 border-b py-2 tabular-nums last:border-0">
-                    <a class="underline-offset-4 hover:underline" href={`/programs/${offer.slug}`}>{offer.program}</a>
-                    {offer.price === group.best && <span class="rounded border border-chart-1 px-1 text-[11px] text-chart-1">fewest hours</span>}
-                    <span class="ml-auto whitespace-nowrap">{num(offer.price)} {offer.price === 1 ? offer.currency.replace(/s$/, "") : offer.currency}</span>
-                    <span class="w-16 text-right text-muted-foreground">
-                      {offer.currency === "hours" && rate !== null ? money(Math.round(offer.price * rate)) : dash}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </Panel>
-        ))}
-      </div>
+      groups.map((offers) => (
+        <Section title={offers[0]!.name}>
+          <ul>
+            {offers.map((offer) => (
+              <li class="flex justify-between gap-3 border-b border-border/60 py-2 tabular-nums">
+                <a class="underline-offset-4 hover:underline" href={`/programs/${offer.slug}`}>{offer.program}</a>
+                <span>{num(offer.price)} {offer.currency}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ))
     )
   }
 </Layout>

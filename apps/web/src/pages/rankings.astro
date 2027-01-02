@@ -1,67 +1,155 @@
 ---
-// Rankings are of programs only, never of people.
-import { programRows, type ProgramRow } from "@moneta/db";
+// Rankings of programs, and of the people who shipped the most hours.
+import { allProgramStats, programRows, type ProgramRow } from "@moneta/db";
 import BarList from "../components/BarList.astro";
-import Panel from "../components/Panel.astro";
-import Segmented from "../components/Segmented.astro";
+import Tabs from "../components/Tabs.astro";
+import ShipperRankings from "../components/ShipperRankings.astro";
 import Layout from "../layouts/Layout.astro";
-import { money, num } from "../lib/format";
+import { decimal, dollars, money, num, percent } from "../lib/format";
+import { LAG_MIN_CENTS, LAG_MIN_HOURS, lagText, payoutLags } from "../lib/insights";
 
-const views = [["rate", "Best rate"], ["cost", "Cost per hour"], ["perShip", "Cost per ship"], ["ships", "Most ships"], ["hours", "Most hours"], ["length", "Longest"]] as const;
+const views = [
+  ["people", "Top shippers"],
+  ["ships", "Ships"],
+  ["hours", "Hours"],
+  ["shippers", "Shippers"],
+  ["countries", "Countries"],
+  ["stars", "Stars"],
+  ["depth", "Hours per ship"],
+  ["spent", "Money out"],
+  ["balance", "Balance"],
+  ["cost", "Out per hour"],
+  ["fines", "Fines"],
+  ["keeps", "Keeps newcomers"],
+  ["signups", "Sign-ups who shipped"],
+  ["lag", "Fastest money out"],
+] as const;
 const asked = Astro.url.searchParams.get("tab");
-const view = views.find(([id]) => id === asked)?.[0] ?? "rate";
+// A link to one program's or country's top ten does not need to name the tab.
+const view = views.find(([id]) => id === asked)?.[0] ?? "people";
 
-const boards: Record<
-  typeof view,
-  { title: string; note: string; value: (p: ProgramRow) => number | null; text: (v: number) => string; lowest?: boolean }
-> = {
-  rate: { title: "Highest advertised rate", note: "Published", value: (p) => p.rateCents, text: (v) => `${money(v)}/h` },
+/** Ratios of small programs swing wildly, so they need a floor. */
+const MIN_SHIPS = 50;
+const MIN_HOURS = 200;
+const big = (p: ProgramRow) => (p.ships ?? 0) >= MIN_SHIPS;
+const MIN_STARTERS = 50;
+
+const [stats, lags] = view === "people" ? [[], new Map<number, number>()] : await Promise.all([allProgramStats(), payoutLags()]);
+const keeps = new Map(
+  stats.flatMap((s) => {
+    const m = s.detail?.movement;
+    return m?.starters && m.starters >= MIN_STARTERS ? [[s.programId, (m.stayed ?? 0) / m.starters] as const] : [];
+  }),
+);
+
+const boards: Record<Exclude<typeof view, "people">, { title: string; note: string; value: (p: ProgramRow) => number | null; text: (v: number) => string; lowest?: boolean }> = {
+  ships: { title: "Most approved ships", note: "All time", value: (p) => p.ships, text: num },
+  hours: { title: "Most approved hours", note: "All time", value: (p) => p.hours, text: num },
+  shippers: { title: "Most shippers", note: "Different people with an approved ship", value: (p) => p.shippers, text: num },
+  countries: { title: "Most countries", note: "Countries with at least one ship", value: (p) => p.countries, text: num },
+  stars: { title: "Most GitHub stars", note: "Added up over the program's projects", value: (p) => p.stars, text: num },
+  depth: {
+    title: "Longest projects",
+    note: `Approved hours per ship, programs with ${MIN_SHIPS} ships or more`,
+    value: (p) => (big(p) && p.hours !== null ? p.hours / p.ships! : null),
+    text: (v) => `${decimal(v)} h`,
+  },
+  spent: { title: "Most money out", note: "Actual, from the matched HCB organization", value: (p) => p.spentCents, text: dollars },
+  balance: { title: "Biggest balance", note: "Actual, as HCB reports it now", value: (p) => p.balanceCents, text: dollars },
   cost: {
-    title: "Lowest cost per approved hour",
-    note: "Actual HCB spending ÷ approved hours",
-    value: (p) => p.costPerHourCents,
+    title: "Least money out per approved hour",
+    note: `Programs with ${MIN_HOURS} hours or more and money out. Low can also mean the money was paid from somewhere else.`,
+    value: (p) => ((p.hours ?? 0) >= MIN_HOURS ? p.costPerHourCents : null),
     text: (v) => `${money(v)}/h`,
     lowest: true,
   },
-  perShip: {
-    title: "Lowest cost per ship",
-    note: "Actual HCB spending ÷ ships",
-    value: (p) => p.costPerShipCents,
-    text: (v) => money(v),
+  fines: { title: "Most fines", note: "Charged minus given back", value: (p) => p.fineCents, text: dollars },
+  keeps: {
+    title: "Best at keeping newcomers",
+    note: `Of people whose first ever program this was, the share who later joined another. Programs with ${MIN_STARTERS} such people or more. Approximate`,
+    value: (p) => keeps.get(p.id) ?? null,
+    text: (v) => percent(v),
+  },
+  signups: {
+    title: "Sign-ups who shipped",
+    note: "Shippers (Ships) out of sign-ups (YSWS Catalog), where the catalog gives a number",
+    value: (p) =>
+      p.catalog?.participants && p.shippers !== null && p.shippers <= p.catalog.participants ? p.shippers / p.catalog.participants : null,
+    text: (v) => percent(v),
+  },
+  lag: {
+    title: "Fastest money out",
+    note: `Days from half the hours being approved (Ships) to half the money leaving (HCB). ${LAG_MIN_HOURS} hours and $${LAG_MIN_CENTS / 100} or more`,
+    value: (p) => lags.get(p.id) ?? null,
+    text: lagText,
     lowest: true,
   },
-  length: {
-    title: "Longest running",
-    note: "Days from start to end, or to the latest data for a live program",
-    value: (p) => {
-      const end = p.endsAt ?? p.lastActivity;
-      return p.startsAt && end ? Math.round((Date.parse(end) - Date.parse(p.startsAt)) / 86_400_000) : null;
-    },
-    text: (v) => `${num(v)} days`,
-  },
-  ships: { title: "Most ships", note: "All time", value: (p) => p.ships, text: num },
-  hours: { title: "Most approved hours", note: "All time", value: (p) => p.hours, text: num },
 };
 
-const board = boards[view];
-const programs = await programRows();
-const ranked = programs
-  .filter((p) => board.value(p) !== null)
-  .sort((a, b) => (board.lowest ? 1 : -1) * (board.value(a)! - board.value(b)!));
-const missing = programs.length - ranked.length;
+const board = view === "people" ? null : boards[view];
+const programs = board ? await programRows() : [];
+const ranked = board
+  ? programs
+      // A lag can be zero or negative. Every other figure needs to be above zero to be worth ranking.
+      .filter((p) => (view === "lag" ? board.value(p) !== null : (board.value(p) ?? 0) > 0))
+      .sort((a, b) => (board.lowest ? 1 : -1) * (board.value(a)! - board.value(b)!))
+  : [];
 ---
 
-<Layout title="Rankings · Moneta" sample={programs.some((p) => p.sample)}>
-  <h1 class="mb-4 text-2xl font-semibold tracking-tight">Rankings</h1>
-  <Segmented options={views} active={view} />
-  <Panel title={board.title} note={board.note + (missing ? `. ${missing} without this number left out` : "")}>
-    <BarList
-      rows={ranked.map((p, i) => ({
-        name: `${i + 1}. ${p.name}`,
-        value: board.value(p),
-        text: board.text(board.value(p)!),
-        href: `/programs/${p.slug}`,
-      }))}
-    />
-  </Panel>
+<Layout title="Rankings · Moneta">
+  <h1 class="text-2xl font-semibold tracking-tight">Rankings</h1>
+  <p class="text-muted-foreground">Who has shipped the most hours, and how programs compare.</p>
+  <Tabs
+    class="mt-4 mb-4"
+    options={[
+      ["people", "People"],
+      ["ships", "Programs"],
+    ]}
+    active={view === "people" ? "people" : "ships"}
+  />
+  {
+    board && (
+      <form action="/rankings" class="mb-4 flex max-w-sm items-center gap-3">
+        <label for="rank-by" class="shrink-0 text-muted-foreground">
+          Rank by
+        </label>
+        <select id="rank-by" name="tab" class="h-10 min-w-0 flex-1 rounded-lg border border-input px-3 outline-none focus:border-ring">
+          {views.slice(1).map(([id, label]) => (
+            <option value={id} selected={id === view}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <noscript>
+          <button type="submit" class="h-10 shrink-0 rounded-lg bg-foreground px-4 font-medium text-background">
+            Show
+          </button>
+        </noscript>
+      </form>
+    )
+  }
+  {!board && <ShipperRankings />}
+  {
+    board && (
+      <>
+        <h2 class="font-medium">{board.title}</h2>
+        <p class="mb-3 text-xs text-muted-foreground">
+          {board.note}. Showing {Math.min(50, ranked.length)} of {ranked.length}.
+        </p>
+        <BarList
+          rows={ranked.slice(0, 50).map((p, i) => ({
+            name: `${i + 1}. ${p.name}`,
+            value: view === "lag" ? Math.max(0, board.value(p)!) : board.value(p),
+            text: board.text(board.value(p)!),
+            href: `/programs/${p.slug}`,
+          }))}
+        />
+      </>
+    )
+  }
 </Layout>
+
+<script>
+  // Picking another measure shows it at once.
+  document.querySelector<HTMLSelectElement>("#rank-by")?.addEventListener("change", (e) => (e.target as HTMLSelectElement).form?.requestSubmit());
+</script>

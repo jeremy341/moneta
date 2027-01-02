@@ -1,4 +1,29 @@
-// Import jobs go here, run by cron. Check the real response shapes before writing one.
-// 1. YSWS Catalog: https://ysws.hackclub.com/data.yml
-// 2. Ships: https://ships.hackclub.com/api/v2/openapi.json
-console.log("No collectors yet. Next: the YSWS Catalog and Ships imports.");
+// Import jobs, run by cron. `npm run collect` runs all of them; name some to run only those.
+import { closeDb } from "@moneta/db";
+import { importCatalog } from "./catalog.ts";
+import { importEvents } from "./events.ts";
+import { importFines } from "./fines.ts";
+import { importHcb } from "./hcb.ts";
+import { importLogged } from "./logged.ts";
+import { importShips } from "./ships.ts";
+
+// Order matters: ships and the catalog create the programs the others are matched to.
+const jobs = { ships: importShips, catalog: importCatalog, events: importEvents, fines: importFines, hcb: importHcb, logged: importLogged };
+
+const asked = process.argv.slice(2);
+for (const name of asked) {
+  if (!(name in jobs)) throw new Error(`Unknown source "${name}". Use: ${Object.keys(jobs).join(", ")}`);
+}
+
+for (const [name, job] of Object.entries(jobs)) {
+  if (asked.length && !asked.includes(name)) continue;
+  console.log(`${name}: reading`);
+  try {
+    console.log(`${name}: ${await job()}`);
+  } catch (error) {
+    // One source failing must not stop the others. Its old rows stay.
+    console.error(`${name}: failed:`, error instanceof Error ? (error.cause ?? error.message) : error);
+    process.exitCode = 1;
+  }
+}
+await closeDb();

@@ -6,6 +6,8 @@
     "collect": "tsx --env-file-if-exists=../../.env src/index.ts"
   },
   "dependencies": {
-    "@moneta/db": "*"
+    "@moneta/db": "*",
+    "drizzle-orm": "^0.45.4",
+    "yaml": "^2.9.1"
   }
 }

@@ -1,10 +1,11 @@
 ---
-import { budgetCents, programCountryRows, programEvents, type ProgramRow } from "@moneta/db";
+import { allProgramCountries, allProgramStats, budgetCents, programCountryRows, programEvents, programRows, type ProgramRow } from "@moneta/db";
 import { monthName } from "../../lib/dates";
 import { compactDollars, dollars, num } from "../../lib/format";
 import { countryName } from "../../lib/geo";
 import { MONEY_OUT, OTHER, SERIES } from "../../lib/palette";
 import { bars, programMonthly } from "../../lib/program";
+import { SIMILAR_MIN_SHIPS, similarPrograms } from "../../lib/similar";
 import BarList from "../BarList.astro";
 import Columns from "../charts-ssr/Columns.astro";
 import Events from "../Events.astro";
@@ -28,6 +29,25 @@ const markers = [
   .map((m) => ({ index: months.indexOf(`${m.date.slice(0, 7)}-01`), label: `${m.label} (${m.date})` }))
   .filter((m) => m.index >= 0);
 const named = countries.filter((c) => c.code !== "ZZ" && c.code !== "??");
+
+// Programs alike in what was built, where their shippers are and how big the projects are.
+const [programs, stats, spread] = await Promise.all([programRows(), allProgramStats(), allProgramCountries()]);
+const byId = new Map(programs.map((p) => [p.id, p]));
+const places = Map.groupBy(spread.filter((c) => c.country !== "??"), (c) => c.programId);
+const profiles = stats
+  .filter((s) => (byId.get(s.programId)?.ships ?? 0) >= SIMILAR_MIN_SHIPS)
+  .map((s) => ({
+    id: s.programId,
+    features: [
+      s.detail?.topics ?? {},
+      Object.fromEntries((places.get(s.programId) ?? []).map((c) => [c.country, c.ships])),
+      Object.fromEntries(s.hourBuckets.map((n, i) => [String(i), n])),
+    ],
+  }));
+const similar = similarPrograms(profiles, program.id).flatMap((found) => {
+  const p = byId.get(found.id);
+  return p ? [{ ...p, score: found.score }] : [];
+});
 ---
 
 <Section title="Ships per month" note="Dots mark the opening, the deadline and events" href="?tab=activity" action="Activity">
@@ -55,6 +75,21 @@ const named = countries.filter((c) => c.code !== "ZZ" && c.code !== "??");
     <BarList rows={bars(detail?.topics ?? {}, program.ships ?? 0).slice(0, 8)} />
   </Section>
 </div>
+
+{
+  similar.length > 0 && (
+    <Section title="Programs like this one" note="Closest by what was built, where shippers are and how big the projects are" href={`/compare?p=${program.slug}&p=${similar[0]!.slug}`} action="Compare with the closest">
+      <BarList
+        rows={similar.map((p) => ({
+          name: p.name,
+          value: p.score,
+          text: `${num(p.ships)} ships, ${num(p.hours)} h`,
+          href: `/programs/${p.slug}`,
+        }))}
+      />
+    </Section>
+  )
+}
 
 {
   program.orgSlug && (

@@ -1,9 +1,10 @@
 ---
-import { dailyShips, type ProgramRow } from "@moneta/db";
+import { dailyShips, latestShipDate, type ProgramRow } from "@moneta/db";
 import { localDate, monthName } from "../../lib/dates";
 import { decimal, dollars, num, percent } from "../../lib/format";
 import { SERIES } from "../../lib/palette";
 import { add, cumulative, median, programMonthly } from "../../lib/program";
+import { firstNinetyDays } from "../../lib/similar";
 import Calendar from "../charts-ssr/Calendar.astro";
 import Columns from "../charts-ssr/Columns.astro";
 import Lines from "../charts-ssr/Lines.astro";
@@ -15,7 +16,9 @@ interface Props {
   program: ProgramRow;
 }
 const { program } = Astro.props;
-const [{ months, rows }, days] = await Promise.all([programMonthly(program), dailyShips(program.id)]);
+const [{ months, rows }, days, latest] = await Promise.all([programMonthly(program), dailyShips(program.id), latestShipDate()]);
+// Against the newest approval anywhere, so a stored copy that is some days old is not held against today.
+const early = latest ? firstNinetyDays(days, latest) : null;
 const labels = months.map(monthName);
 
 const busiest = [...days].sort((a, b) => b.ships - a.ships);
@@ -38,6 +41,7 @@ const inBusiest = add(busiest.slice(0, 5).map((d) => d.ships)) / (total || 1);
     { title: "Busiest day", value: num(busiest[0]?.ships), note: busiest[0]?.date },
     { title: "Days with approvals", value: num(days.length), note: span ? `of ${num(span)} days` : undefined },
     { title: "Ships on such a day", value: decimal(median(days.map((d) => d.ships))), note: "median" },
+    ...(early === null ? [] : [{ title: "In its first 90 days", value: percent(early), note: "of all its ships" }]),
   ]}
 />
 

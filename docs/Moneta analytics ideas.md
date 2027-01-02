@@ -15,7 +15,7 @@ new fields or calls from a source we already use. **Ask** needs a new source or 
 | Country | Ships only | The one demographic there is |
 | Shipper (in memory only, counts stored) | Ships | Movement, retention, overlap |
 
-The weak joins: HCB organizations and events are matched to programs **by name**, so some are missed.
+The weak joins: HCB organizations and events are matched to programs **by name**, so some are missed. An HCB organization that is public but not in the directory is asked for by name.
 
 ## Read this before trusting a time chart
 

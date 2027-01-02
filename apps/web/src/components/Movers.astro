@@ -1,0 +1,61 @@
+---
+// The first glance on the home page: who rose, who fell and who got money. Each leads to its program.
+import { num } from "../lib/format";
+import { recent } from "../lib/recent";
+import BarList from "./BarList.astro";
+
+const DAYS = 30;
+const { rows, highlights } = await recent(DAYS);
+
+const movers = (sign: 1 | -1) =>
+  rows
+    .filter((r) => (r.ships - r.before) * sign > 0)
+    .sort((a, b) => (b.ships - b.before - (a.ships - a.before)) * sign)
+    .slice(0, 5)
+    .map((r) => {
+      const change = (r.ships - r.before) * sign;
+      return {
+        name: r.name,
+        value: change,
+        text: `${sign > 0 ? "▲ +" : "▼ -"}${num(change)}`,
+        tip: `${num(r.before)} to ${num(r.ships)} ships`,
+        href: `/programs/${r.slug}`,
+      };
+    });
+
+const money = highlights.filter((h) => ["Most money in", "Most money out", "Biggest fine"].includes(h.title) && h.program);
+---
+
+<div class="mt-8 border-t pt-4">
+  <div class="flex items-baseline justify-between gap-4">
+    <h2 class="text-base font-medium tracking-tight">Last {DAYS} days</h2>
+    <a class="shrink-0 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" href="/performance">
+      All programs
+    </a>
+  </div>
+  <div class="mt-3 grid gap-x-10 gap-y-6 md:grid-cols-3">
+    <div class="min-w-0">
+      <h3 class="mb-2 text-xs text-muted-foreground">Rising, approved ships</h3>
+      <BarList rows={movers(1)} />
+    </div>
+    <div class="min-w-0">
+      <h3 class="mb-2 text-xs text-muted-foreground">Falling, approved ships</h3>
+      <BarList rows={movers(-1)} />
+    </div>
+    <dl class="min-w-0 space-y-3">
+      {
+        money.map((h) => (
+          <div>
+            <dt class="text-xs text-muted-foreground">{h.title}</dt>
+            <dd class="flex items-baseline justify-between gap-3">
+              <a class="truncate font-medium underline-offset-4 hover:underline" href={`/programs/${h.program!.slug}`}>
+                {h.program!.name}
+              </a>
+              <span class="shrink-0 tabular-nums">{h.value}</span>
+            </dd>
+          </div>
+        ))
+      }
+    </dl>
+  </div>
+</div>

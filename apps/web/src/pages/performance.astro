@@ -1,0 +1,136 @@
+---
+// A quick read on how each program is doing. Every name leads to the program's own page.
+import Tabs from "../components/Tabs.astro";
+import Layout from "../layouts/Layout.astro";
+import { dollars, num } from "../lib/format";
+import { changeText, recent, WINDOWS, type RecentRow } from "../lib/recent";
+
+const asked = Astro.url.searchParams.get("tab");
+const days = WINDOWS.find(([id]) => id === asked)?.[0] ?? "30";
+const sorts = {
+  ships: (r: RecentRow) => r.ships,
+  rise: (r: RecentRow) => r.ships - r.before,
+  fall: (r: RecentRow) => r.before - r.ships,
+  hours: (r: RecentRow) => r.hours,
+  in: (r: RecentRow) => r.moneyIn,
+  out: (r: RecentRow) => r.moneyOut,
+};
+const wanted = Astro.url.searchParams.get("sort") ?? "ships";
+const sort = wanted in sorts ? (wanted as keyof typeof sorts) : "ships";
+
+const { anchor, rows, highlights } = await recent(Number(days));
+const sorted = [...rows].sort((a, b) => sorts[sort](b) - sorts[sort](a) || a.name.localeCompare(b.name));
+const shown = Astro.url.searchParams.has("all") ? sorted : sorted.slice(0, 40);
+const link = (next: keyof typeof sorts) => `?tab=${days}&sort=${next}#programs`;
+const columns = [
+  ["ships", "Ships", ""],
+  ["rise", "Change", ""],
+  ["hours", "Hours", "max-md:hidden"],
+  ["in", "Money in", "max-sm:hidden"],
+  ["out", "Money out", "max-sm:hidden"],
+] as const;
+const points = (trend: number[]) => {
+  const max = Math.max(1, ...trend);
+  return trend.map((v, i) => `${(i / (trend.length - 1)) * 100},${22 - (v / max) * 20}`).join(" ");
+};
+---
+
+<Layout title="Performance · Moneta">
+  <h1 class="text-2xl font-semibold tracking-tight">Performance</h1>
+  <p class="max-w-2xl text-muted-foreground">
+    How programs are doing, up to {anchor}. Ships are counted by approval date, so one batch of reviews can move a program a lot.
+  </p>
+  <Tabs class="mt-4" options={WINDOWS} active={days} />
+
+  <dl class="mt-6 grid grid-cols-2 gap-x-6 gap-y-5 lg:grid-cols-4">
+    {
+      highlights.map((h, i) => (
+        <div class="min-w-0">
+          <dt class="text-xs text-muted-foreground">{h.title}</dt>
+          <dd class="mt-0.5 truncate text-xl font-semibold tracking-tight tabular-nums">
+            {i === 0 ? (
+              h.value
+            ) : h.program ? (
+              <a class="underline-offset-4 hover:underline" href={`/programs/${h.program.slug}`}>
+                {h.program.name}
+              </a>
+            ) : (
+              "-"
+            )}
+          </dd>
+          {i > 0 && (
+            <dd class:list={["text-xs tabular-nums", h.direction === "up" && "text-(--money-in)", h.direction === "down" && "text-(--money-out)"]}>
+              {h.value}
+            </dd>
+          )}
+          <dd class="text-xs text-muted-foreground">{h.note}</dd>
+        </div>
+      ))
+    }
+  </dl>
+
+  <section id="programs" class="mt-10 border-t pt-4">
+    <h2 class="text-base font-medium tracking-tight">Every program</h2>
+    <p class="mb-3 text-xs text-muted-foreground">
+      Select a program for its full page, or a column to sort. The line is ships per week over half a year.{" "}
+      <a class="underline underline-offset-4 hover:text-foreground" href={link("fall")}>Biggest falls first</a>
+    </p>
+    <div class="overflow-x-auto">
+      <table class="w-full tabular-nums">
+        <thead class="border-b text-xs text-muted-foreground">
+          <tr>
+            <th class="py-2 pr-2 text-left font-normal">Program</th>
+            <th class="px-2 py-2 text-left font-normal max-sm:hidden">Trend</th>
+            {
+              columns.map(([id, label, extra]) => (
+                <th class={`px-2 py-2 text-right font-normal whitespace-nowrap ${extra}`} aria-sort={sort === id ? "descending" : undefined}>
+                  <a class:list={["hover:text-foreground", sort === id && "text-foreground"]} href={link(id)}>
+                    {label}
+                  </a>
+                </th>
+              ))
+            }
+          </tr>
+        </thead>
+        <tbody>
+          {
+            shown.map((r) => {
+              const change = r.ships - r.before;
+              return (
+                <tr class="relative border-b border-border/60 hover:bg-accent">
+                  <td class="max-w-40 truncate py-2 pr-2">
+                    {/* The link covers the row, so the whole line opens the program. */}
+                    <a class="after:absolute after:inset-0" href={`/programs/${r.slug}`}>
+                      {r.name}
+                    </a>
+                  </td>
+                  <td class="px-2 py-2 max-sm:hidden">
+                    <svg viewBox="0 0 100 24" preserveAspectRatio="none" class="h-6 w-24" aria-hidden="true">
+                      <polyline points={points(r.trend)} fill="none" stroke="#3987e5" stroke-width="1.5" vector-effect="non-scaling-stroke" />
+                    </svg>
+                  </td>
+                  <td class="px-2 py-2 text-right">{num(r.ships)}</td>
+                  <td
+                    class:list={["px-2 py-2 text-right whitespace-nowrap", change > 0 && "text-(--money-in)", change < 0 && "text-(--money-out)"]}
+                  >
+                    {change > 0 ? "▲" : change < 0 ? "▼" : ""} {changeText(r.ships, r.before)}
+                  </td>
+                  <td class="px-2 py-2 text-right max-md:hidden">{num(r.hours)}</td>
+                  <td class="px-2 py-2 text-right max-sm:hidden">{r.moneyIn ? dollars(r.moneyIn) : "-"}</td>
+                  <td class="px-2 py-2 text-right max-sm:hidden">{r.moneyOut ? dollars(r.moneyOut) : "-"}</td>
+                </tr>
+              );
+            })
+          }
+        </tbody>
+      </table>
+    </div>
+    {
+      sorted.length > shown.length && (
+        <a class="mt-3 inline-block text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" href={`?tab=${days}&sort=${sort}&all#programs`}>
+          Show all {sorted.length}
+        </a>
+      )
+    }
+  </section>
+</Layout>

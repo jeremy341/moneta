@@ -1,0 +1,104 @@
+---
+// What shippers from one country join, prefer, build and do next.
+import { countryRows, programRows, type schema } from "@moneta/db";
+import { quarterRange } from "../lib/dates";
+import { num, percent } from "../lib/format";
+import { countryName } from "../lib/geo";
+import { OTHER, SERIES } from "../lib/palette";
+import { add, bars, merge, ratio, shares } from "../lib/program";
+import BarList from "./BarList.astro";
+import Columns from "./charts-ssr/Columns.astro";
+import Section from "./Section.astro";
+
+interface Props {
+  code: string;
+  detail: schema.CountryDetail;
+}
+const { code, detail } = Astro.props;
+const [programs, countries] = await Promise.all([programRows(), countryRows()]);
+const names = new Map(programs.map((p) => [p.slug, p.name]));
+const name = (slug: string) => names.get(slug) ?? slug;
+const link = (slug: string) => `/programs/${slug}?tab=movement`;
+const country = countryName(code);
+
+// The same counts over every country, to see what is different here.
+const others = countries.flatMap((c) => (c.detail ? [c.detail] : []));
+const everyone = add(others.map((d) => d.people));
+const inProgram = merge(others.map((d) => Object.fromEntries(d.programs)));
+const likes = detail.programs
+  .filter(([slug]) => inProgram[slug])
+  .map(([slug, n]) => ({ slug, n, times: n / detail.people / ((inProgram[slug] ?? 0) / everyone) }))
+  .filter((p) => p.times > 1)
+  .sort((a, b) => b.times - a.times)
+  .slice(0, 10);
+
+const allTopics = merge(others.map((d) => d.topics));
+const topicNames = Object.keys(allTopics).sort((a, b) => (detail.topics[b] ?? 0) - (detail.topics[a] ?? 0));
+const built = add(Object.values(detail.topics));
+const allBuilt = add(Object.values(allTopics));
+const quarters = quarterRange(Object.keys(detail.newByQuarter ?? {}));
+const everywhereSizes = [0, 1, 2, 3, 4].map((i) => add(others.map((d) => d.perShipper[i] ?? 0)));
+---
+
+<div class="grid gap-x-10 lg:grid-cols-2">
+  <Section title="Joined by most" note={`Share of shippers from ${country} who shipped to it. Approximate.`}>
+    <BarList
+      rows={detail.programs.slice(0, 12).map(([slug, n]) => ({ name: name(slug), value: n, text: `${num(n)} (${percent(ratio(n, detail.people))})`, href: link(slug) }))}
+    />
+  </Section>
+  <Section title="Liked more here than elsewhere" note="How many times more common than among all shippers">
+    <BarList rows={likes.map((p) => ({ name: name(p.slug), value: p.times, text: `${p.times.toFixed(1)}× (${num(p.n)})`, href: link(p.slug), color: SERIES[4] }))} />
+  </Section>
+  <Section title="Where they start" note="The first program they shipped to">
+    <BarList
+      rows={detail.starts.slice(0, 10).map(([slug, n]) => ({ name: name(slug), value: n, text: `${num(n)} (${percent(ratio(n, detail.people))})`, href: link(slug), color: SERIES[2] }))}
+    />
+  </Section>
+  <Section title="Most common moves" note="One program, then the next one">
+    <BarList rows={detail.moves.slice(0, 10).map(([from, to, n]) => ({ name: `${name(from)}, then ${name(to)}`, value: n, text: num(n), href: link(from), color: SERIES[1] }))} />
+  </Section>
+</div>
+
+{
+  quarters.length > 0 && (
+    <Section title="New shippers per quarter" note="People whose first ever ship was in that quarter, up to the last finished one. A quarter with fewer than 5 shows as empty.">
+      <Columns
+        labels={quarters}
+        height={180}
+        series={[{ name: "New shippers", color: SERIES[2], values: quarters.map((q) => detail.newByQuarter[q] ?? 0) }]}
+      />
+    </Section>
+  )
+}
+
+<Section title={`What people in ${country} build`} note="Guessed from project names and descriptions. Share of ships, here and everywhere.">
+  <Columns
+    categories
+    labels={topicNames}
+    mode="group"
+    format={(n) => `${n.toFixed(1)}%`}
+    axis={(n) => `${Math.round(n)}%`}
+    series={[
+      { name: country, color: SERIES[0], values: topicNames.map((t) => (built ? ((detail.topics[t] ?? 0) / built) * 100 : 0)) },
+      { name: "Everywhere", color: OTHER, values: topicNames.map((t) => (allBuilt ? ((allTopics[t] ?? 0) / allBuilt) * 100 : 0)) },
+    ]}
+  />
+  <div class="mt-6">
+    <BarList rows={bars(detail.topics, built)} />
+  </div>
+</Section>
+
+<Section title="Programs per shipper" note="How many programs one person shipped to, here and everywhere. Approximate.">
+  <Columns
+    categories
+    labels={["1", "2", "3", "4", "5 or more"]}
+    mode="group"
+    height={180}
+    format={(n) => `${n.toFixed(1)}%`}
+    axis={(n) => `${Math.round(n)}%`}
+    series={[
+      { name: country, color: SERIES[0], values: shares(detail.perShipper) },
+      { name: "Everywhere", color: OTHER, values: shares(everywhereSizes) },
+    ]}
+  />
+</Section>

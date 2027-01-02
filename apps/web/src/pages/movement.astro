@@ -1,0 +1,317 @@
+---
+// How shippers move between programs, and what each country's shippers prefer and build.
+import { allProgramStats, countryRows, programRows, topicsByMonth } from "@moneta/db";
+import BarList from "../components/BarList.astro";
+import Columns from "../components/charts-ssr/Columns.astro";
+import Heatmap from "../components/charts-ssr/Heatmap.astro";
+import Lines from "../components/charts-ssr/Lines.astro";
+import Section from "../components/Section.astro";
+import Tabs from "../components/Tabs.astro";
+import Layout from "../layouts/Layout.astro";
+import { monthName, quarterRange } from "../lib/dates";
+import { num, percent } from "../lib/format";
+import { countryName } from "../lib/geo";
+import { SERIES } from "../lib/palette";
+import { add, merge, ratio } from "../lib/program";
+
+const views = [
+  ["countries", "What countries join"],
+  ["moves", "Where people go next"],
+  ["builds", "What countries build"],
+  ["hooks", "What keeps people"],
+  ["trends", "Trends"],
+] as const;
+const asked = Astro.url.searchParams.get("tab");
+const view = views.find(([id]) => id === asked)?.[0] ?? "countries";
+
+const [programs, countries, stats] = await Promise.all([programRows(), countryRows(), allProgramStats()]);
+const names = new Map(programs.map((p) => [p.slug, p.name]));
+const slugs = new Map(programs.map((p) => [p.id, p.slug]));
+const name = (slug: string) => names.get(slug) ?? slug;
+
+const known = countries.flatMap((c) => (c.detail ? [{ code: c.code, ...c.detail }] : [])).sort((a, b) => b.people - a.people);
+const inProgram = merge(known.map((c) => Object.fromEntries(c.programs)));
+const popular = Object.entries(inProgram).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([slug]) => slug);
+const everyone = add(known.map((c) => c.people));
+
+// Moves between the programs that people move through most.
+const moves = stats.flatMap((s) => {
+  const from = slugs.get(s.programId);
+  return from ? (s.detail?.movement?.next ?? []).map(([to, n]) => ({ from, to, n })) : [];
+});
+const traffic = merge(moves.flatMap((m) => [{ [m.from]: m.n }, { [m.to]: m.n }]));
+const hubs = Object.entries(traffic).sort((a, b) => b[1] - a[1]).slice(0, 16).map(([slug]) => slug);
+const between = new Map(moves.map((m) => [`${m.from}|${m.to}`, m.n]));
+
+const allTopics = merge(known.map((c) => c.topics));
+const topics = Object.entries(allTopics).sort((a, b) => b[1] - a[1]).map(([t]) => t);
+const favourite = (c: (typeof known)[number]) => c.programs[0];
+// Newcomers: of the people whose first ever program this was, how many joined another.
+const newcomers = stats.flatMap((s) => {
+  const m = s.detail?.movement;
+  const program = programs.find((p) => p.id === s.programId);
+  if (!m?.starters || !program?.ships || program.hours === null) return [];
+  const built = Object.entries(s.detail?.topics ?? {}).sort((a, b) => b[1] - a[1]);
+  return [{ program, starters: m.starters, stayed: m.stayed ?? 0, each: program.hours / program.ships, kind: built[0]?.[0] ?? "Something else" }];
+});
+const pooled = (rows: typeof newcomers) => ratio(add(rows.map((r) => r.stayed)), add(rows.map((r) => r.starters)));
+const SIZES = [
+  ["under 3 hours", 0, 3],
+  ["3 to 6 hours", 3, 6],
+  ["6 to 10 hours", 6, 10],
+  ["10 hours and up", 10, Infinity],
+] as const;
+const bySize = SIZES.map(([label, low, high]) => {
+  const rows = newcomers.filter((r) => r.each >= low && r.each < high);
+  return { label, share: pooled(rows), starters: add(rows.map((r) => r.starters)), programs: rows.length };
+});
+const byKind = [...new Set(newcomers.map((r) => r.kind))]
+  .map((kind) => {
+    const rows = newcomers.filter((r) => r.kind === kind);
+    return { kind, share: pooled(rows), starters: add(rows.map((r) => r.starters)), programs: rows.length };
+  })
+  .filter((r) => r.starters >= 100)
+  .sort((a, b) => (b.share ?? 0) - (a.share ?? 0));
+
+const trend = view === "trends" ? await topicsByMonth() : {};
+// The first months have too few ships to say anything.
+const trendMonths = Object.keys(trend).sort().filter((m) => add(Object.values(trend[m]!)) >= 100);
+const monthShips = new Map(
+  trendMonths.map((m) => [m, stats.reduce((n, s) => n + add(s.detail?.months[m]?.buckets ?? []), 0)]),
+);
+const trending = topics.filter((t) => t !== "Something else").slice(0, 5);
+
+// Finished quarters only: one that has just begun would look like a collapse.
+const quarters = quarterRange(known.flatMap((c) => Object.keys(c.newByQuarter ?? {}))).slice(-12);
+const [earlier, latest] = quarters.slice(-2);
+const growth = known
+  .flatMap((c) => {
+    const a = c.newByQuarter?.[earlier ?? ""];
+    const b = c.newByQuarter?.[latest ?? ""];
+    return a && b && b >= 20 ? [{ code: c.code, a, b, times: b / a }] : [];
+  })
+  .sort((a, b) => b.times - a.times)
+  .slice(0, 15);
+
+const special = (c: (typeof known)[number]) =>
+  c.programs
+    .filter(([slug, n]) => n >= 10 && inProgram[slug])
+    .map(([slug, n]) => ({ slug, times: n / c.people / ((inProgram[slug] ?? 0) / everyone) }))
+    .sort((a, b) => b.times - a.times)[0];
+---
+
+<Layout title="Movement · Moneta">
+  <h1 class="text-2xl font-semibold tracking-tight">Movement</h1>
+  <p class="mt-1 max-w-3xl text-muted-foreground">
+    What shippers join, where they go afterwards, and how that differs by country. Approximate, from the Ships export. Country is the
+    only thing Ships says about where someone is, and groups under 5 people are never shown.
+  </p>
+  <Tabs class="mt-6" options={views} active={view} />
+
+  {
+    known.length === 0 && <p class="mt-6 text-muted-foreground">No data yet. Run the Ships import.</p>
+  }
+
+  {
+    view === "countries" && known.length > 0 && (
+      <>
+        <Section title="Which programs each country joins" note="Share of the country's shippers who shipped to the program. The twenty countries with the most shippers.">
+          <Heatmap
+            columns={popular.map(name)}
+            slanted
+            rows={known.slice(0, 20).map((c) => {
+              const mine = new Map(c.programs);
+              return {
+                label: countryName(c.code),
+                href: `/countries/${c.code.toLowerCase()}`,
+                values: popular.map((slug) => ((mine.get(slug) ?? 0) / c.people) * 100),
+                tips: popular.map((slug) => (mine.has(slug) ? `${percent((mine.get(slug) ?? 0) / c.people)} (${num(mine.get(slug))} shippers)` : "fewer than 5")),
+              };
+            })}
+          />
+        </Section>
+        <Section title="Each country's favourite" note="The program most of them joined, and the one they like far more than everyone else does">
+          <div class="overflow-x-auto">
+            <table class="w-full tabular-nums">
+              <thead class="text-xs text-muted-foreground">
+                <tr class="border-b">
+                  <th class="py-2 text-left font-normal">Country</th>
+                  <th class="px-3 py-2 text-right font-normal">Shippers followed</th>
+                  <th class="px-3 py-2 text-left font-normal">Most joined</th>
+                  <th class="py-2 pl-3 text-left font-normal">Unusually popular</th>
+                </tr>
+              </thead>
+              <tbody>
+                {known.slice(0, 40).map((c) => {
+                  const top = favourite(c);
+                  const odd = special(c);
+                  return (
+                    <tr class="border-b border-border/60">
+                      <td class="py-1.5"><a class="underline-offset-4 hover:underline" href={`/countries/${c.code.toLowerCase()}`}>{countryName(c.code)}</a></td>
+                      <td class="px-3 py-1.5 text-right">{num(c.people)}</td>
+                      <td class="px-3 py-1.5">{top ? <>{name(top[0])} <span class="text-muted-foreground">{percent(top[1] / c.people)}</span></> : "-"}</td>
+                      <td class="py-1.5 pl-3">{odd && odd.times > 1 ? <>{name(odd.slug)} <span class="text-muted-foreground">{odd.times.toFixed(1)}×</span></> : "-"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      </>
+    )
+  }
+
+  {
+    view === "moves" && moves.length > 0 && (
+      <>
+        <Section title="From one program to the next" note="Rows are where shippers were, columns where they went next. Each row is scaled to its own biggest.">
+          <Heatmap
+            perRow
+            slanted
+            labelWidth="10rem"
+            columns={hubs.map(name)}
+            rows={hubs.map((from) => ({
+              label: name(from),
+              href: `/programs/${from}?tab=movement`,
+              values: hubs.map((to) => (from === to ? null : (between.get(`${from}|${to}`) ?? 0))),
+              tips: hubs.map((to) => (between.has(`${from}|${to}`) ? `${num(between.get(`${from}|${to}`))} shippers went to ${name(to)}` : "fewer than 5")),
+            }))}
+          />
+        </Section>
+        <Section title="Biggest moves">
+          <BarList
+            rows={[...moves]
+              .sort((a, b) => b.n - a.n)
+              .slice(0, 30)
+              .map((m) => ({ name: `${name(m.from)}, then ${name(m.to)}`, value: m.n, text: num(m.n), href: `/programs/${m.from}?tab=movement`, color: SERIES[1] }))}
+          />
+        </Section>
+        <Section title="Best at passing shippers on" note="Share of a program's shippers who joined another program afterwards. Programs with at least 100 followed.">
+          <BarList
+            rows={stats
+              .flatMap((s) => {
+                const m = s.detail?.movement;
+                const slug = slugs.get(s.programId);
+                return m && slug && m.people >= 100 && m.movedOn !== null ? [{ slug, share: ratio(m.movedOn, m.people)!, people: m.people }] : [];
+              })
+              .sort((a, b) => b.share - a.share)
+              .slice(0, 20)
+              .map((r) => ({ name: name(r.slug), value: r.share, text: `${percent(r.share)} of ${num(r.people)}`, href: `/programs/${r.slug}?tab=movement`, color: SERIES[2] }))}
+          />
+        </Section>
+      </>
+    )
+  }
+
+  {
+    view === "builds" && known.length > 0 && (
+      <Section title="What each country builds" note="Share of the country's ships that mention each kind of thing. Guessed from words. Each column is comparable down the rows.">
+        <Heatmap
+          slanted
+          columns={topics}
+          rows={known.slice(0, 30).map((c) => {
+            const ships = countries.find((x) => x.code === c.code)?.ships ?? 0;
+            return {
+              label: countryName(c.code),
+              href: `/countries/${c.code.toLowerCase()}`,
+              values: topics.map((t) => (ships ? ((c.topics[t] ?? 0) / ships) * 100 : 0)),
+              tips: topics.map((t) => `${percent(ratio(c.topics[t] ?? 0, ships))} (${num(c.topics[t] ?? 0)} ships)`),
+            };
+          })}
+        />
+      </Section>
+    )
+  }
+
+  {
+    view === "hooks" && newcomers.length > 0 && (
+      <>
+        <p class="mt-4 max-w-3xl text-xs text-muted-foreground">
+          Of the people whose first ever approved ship was in a program, how many later joined a different one. Approximate, and not
+          proof of cause: programs differ in who they attract and when they ran, and newer ones have had less time.
+        </p>
+        <div class="grid gap-x-10 lg:grid-cols-2">
+          <Section title="Do longer projects keep people?" note="Programs grouped by their average hours per ship">
+            <Columns
+              categories
+              labels={bySize.map((r) => r.label)}
+              format={(n) => `${n.toFixed(1)}% joined another program`}
+              axis={(n) => `${Math.round(n)}%`}
+              series={[{ name: "Joined another", color: SERIES[0], values: bySize.map((r) => (r.share ?? 0) * 100) }]}
+            />
+            <ul class="mt-3 text-xs text-muted-foreground tabular-nums">
+              {bySize.map((r) => <li>{r.label}: {num(r.programs)} programs, {num(r.starters)} newcomers</li>)}
+            </ul>
+          </Section>
+          <Section title="Does what you build first matter?" note="Programs grouped by the most common kind of project in them. 100 newcomers or more.">
+            <BarList
+              rows={byKind.map((r) => ({ name: r.kind, value: r.share, text: `${percent(r.share)} of ${num(r.starters)}` }))}
+            />
+          </Section>
+        </div>
+        <Section title="Best first programs" note="Programs with at least 50 newcomers">
+          <BarList
+            rows={newcomers
+              .filter((r) => r.starters >= 50)
+              .sort((a, b) => b.stayed / b.starters - a.stayed / a.starters)
+              .slice(0, 20)
+              .map((r) => ({
+                name: r.program.name,
+                value: r.stayed / r.starters,
+                text: `${percent(r.stayed / r.starters)} of ${num(r.starters)}`,
+                href: `/programs/${r.program.slug}?tab=movement`,
+                color: SERIES[2],
+              }))}
+          />
+        </Section>
+      </>
+    )
+  }
+
+  {
+    view === "trends" && (
+      <>
+        <Section title="What is being built, over time" note="Share of each month's ships that mention it. Guessed from words. Months with under 100 ships are left out.">
+          <Lines
+            suffix="%"
+            labels={trendMonths.map(monthName)}
+            format={(n) => `${n.toFixed(1)}%`}
+            series={trending.map((t, i) => ({
+              name: t,
+              color: SERIES[i]!,
+              values: trendMonths.map((m) => (monthShips.get(m) ? ((trend[m]![t] ?? 0) / monthShips.get(m)!) * 100 : null)),
+            }))}
+          />
+        </Section>
+        {quarters.length > 0 && (
+          <Section title="Where new shippers come from" note="First ever ships per quarter. Each row is scaled to its own best quarter. Under 5 is left blank.">
+            <Heatmap
+              perRow
+              columns={quarters}
+              rows={known.slice(0, 25).map((c) => ({
+                label: countryName(c.code),
+                href: `/countries/${c.code.toLowerCase()}`,
+                values: quarters.map((q) => c.newByQuarter?.[q] ?? 0),
+                tips: quarters.map((q) => (c.newByQuarter?.[q] ? `${num(c.newByQuarter[q])} new shippers` : "fewer than 5")),
+              }))}
+            />
+          </Section>
+        )}
+        {growth.length > 0 && (
+          <Section title="Growing fastest" note={`New shippers in ${latest} against ${earlier}. Countries with at least 20 in ${latest}.`}>
+            <BarList
+              rows={growth.map((g) => ({
+                name: countryName(g.code),
+                value: g.times,
+                text: `${g.times.toFixed(1)}× (${num(g.a)} to ${num(g.b)})`,
+                href: `/countries/${g.code.toLowerCase()}`,
+                color: SERIES[2],
+              }))}
+            />
+          </Section>
+        )}
+      </>
+    )
+  }
+</Layout>

@@ -1,0 +1,81 @@
+---
+import { budgetCents, countryMonths, countryRows, totals } from "@moneta/db";
+import Columns from "../../components/charts-ssr/Columns.astro";
+import Heatmap from "../../components/charts-ssr/Heatmap.astro";
+import Spark from "../../components/charts-ssr/Spark.astro";
+import WorldMap from "../../components/charts-ssr/WorldMap.astro";
+import Section from "../../components/Section.astro";
+import Layout from "../../layouts/Layout.astro";
+import { monthName } from "../../lib/dates";
+import { decimal, dollars, num, percent } from "../../lib/format";
+import { countryName, regionOf } from "../../lib/geo";
+import { byRegion, countryGrid } from "../../lib/series";
+
+const [countries, months, all] = await Promise.all([countryRows(), countryMonths(), totals()]);
+const regions = byRegion(months);
+const grid = countryGrid(months, regions.months, 20);
+const trends = new Map(countryGrid(months, regions.months, countries.length).map((r) => [r.code, r.values]));
+---
+
+<Layout title="Countries · Moneta">
+  <h1 class="text-2xl font-semibold tracking-tight">Countries</h1>
+  <p class="text-muted-foreground">Where approved ships came from, as the Ships API reports it.</p>
+  <p class="mt-2"><a class="underline underline-offset-4" href="/rankings?tab=people&by=country">Top shippers in each country</a></p>
+
+  <div class="mt-6">
+    <WorldMap values={new Map(countries.map((c) => [c.code, c.ships]))} />
+  </div>
+
+  <Section title="Regions over time" note="Ships per month">
+    <div class="grid gap-8 lg:grid-cols-2">
+      <Columns labels={regions.months.map(monthName)} series={regions.series} />
+      <Columns labels={regions.months.map(monthName)} series={regions.series} mode="share" />
+    </div>
+  </Section>
+
+  <Section title="Top 20 countries by month" note="Each row is scaled to its own best month, so you see when each country was active">
+    <Heatmap
+      perRow
+      columns={regions.months.map(monthName)}
+      rows={grid.map((r) => ({ label: countryName(r.code), href: `/countries/${r.code.toLowerCase()}`, values: r.values }))}
+      format={(n) => `${n.toLocaleString("en-US")} ships`}
+    />
+  </Section>
+
+  <Section title="All countries" note="Value is approved hours × $8.50, an estimate of what that work is worth to its shippers, not money sent">
+    <div class="max-h-[36rem] overflow-auto">
+      <table class="w-full tabular-nums">
+        <thead class="sticky top-0 bg-background text-xs text-muted-foreground">
+          <tr class="border-b">
+            <th class="py-2 text-left font-normal">Country</th>
+            <th class="px-3 py-2 text-left font-normal max-md:hidden">Region</th>
+            <th class="px-3 py-2 text-right font-normal">Ships</th>
+            <th class="px-3 py-2 text-right font-normal max-sm:hidden">Share</th>
+            <th class="px-3 py-2 text-right font-normal max-sm:hidden">Hours</th>
+            <th class="px-3 py-2 text-right font-normal max-lg:hidden">Value (est.)</th>
+            <th class="px-3 py-2 text-right font-normal">Shippers</th>
+            <th class="px-3 py-2 text-right font-normal max-md:hidden">Programs</th>
+            <th class="px-3 py-2 text-right font-normal max-lg:hidden">Hours per ship</th>
+            <th class="py-2 pl-3 text-right font-normal max-sm:hidden">Ships by month</th>
+          </tr>
+        </thead>
+        <tbody>
+          {countries.map((c) => (
+            <tr class="border-b border-border/60 hover:bg-white/[0.03]">
+              <td class="py-1.5"><a class="underline-offset-4 hover:underline" href={`/countries/${c.code.toLowerCase()}`}>{countryName(c.code)}</a></td>
+              <td class="px-3 py-1.5 text-muted-foreground max-md:hidden">{regionOf(c.code)}</td>
+              <td class="px-3 py-1.5 text-right">{num(c.ships)}</td>
+              <td class="px-3 py-1.5 text-right max-sm:hidden">{percent(all ? c.ships / all.ships : null)}</td>
+              <td class="px-3 py-1.5 text-right max-sm:hidden">{num(c.hours)}</td>
+              <td class="px-3 py-1.5 text-right max-lg:hidden">{dollars(budgetCents(c.hours))}</td>
+              <td class="px-3 py-1.5 text-right">{num(c.shippers)}</td>
+              <td class="px-3 py-1.5 text-right max-md:hidden">{num(c.programs)}</td>
+              <td class="px-3 py-1.5 text-right max-lg:hidden">{decimal(c.ships ? c.hours / c.ships : null)}</td>
+              <td class="py-1.5 pl-3 max-sm:hidden"><Spark values={trends.get(c.code) ?? []} class="ml-auto h-6 w-24" /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </Section>
+</Layout>

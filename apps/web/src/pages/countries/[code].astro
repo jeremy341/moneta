@@ -1,0 +1,94 @@
+---
+import { countryMonths, countryPrograms, countryRows, totals } from "@moneta/db";
+import BarList from "../../components/BarList.astro";
+import Columns from "../../components/charts-ssr/Columns.astro";
+import Treemap from "../../components/charts-ssr/Treemap.astro";
+import CountryBehaviour from "../../components/CountryBehaviour.astro";
+import Figures from "../../components/Figures.astro";
+import NotFound from "../../components/NotFound.astro";
+import Section from "../../components/Section.astro";
+import TopShippers from "../../components/TopShippers.astro";
+import Layout from "../../layouts/Layout.astro";
+import { monthName, monthRange } from "../../lib/dates";
+import { decimal, num, percent } from "../../lib/format";
+import { countryName, regionOf } from "../../lib/geo";
+import { SERIES } from "../../lib/palette";
+import { onMonths } from "../../lib/series";
+
+const countries = await countryRows();
+const code = Astro.params.code!.toUpperCase();
+const country = countries.find((c) => c.code === code);
+if (!country) Astro.response.status = 404;
+
+const [everywhere, programs, all] = await Promise.all([country ? countryMonths() : [], country ? countryPrograms(code) : [], totals()]);
+const months = monthRange(everywhere.map((r) => r.month));
+const mine = onMonths(months, everywhere.filter((r) => r.country === code), (r) => r.ships);
+const hours = onMonths(months, everywhere.filter((r) => r.country === code), (r) => r.hours);
+const monthTotals = months.map((m) => everywhere.reduce((sum, r) => (r.month === m ? sum + r.ships : sum), 0));
+// Start where this country starts, so years before its first ship do not squeeze the chart.
+const from = Math.max(0, mine.findIndex((v) => v > 0));
+const labels = months.slice(from).map(monthName);
+const rank = countries.filter((c) => c.code !== "??" && c.ships > (country?.ships ?? 0)).length + 1;
+const name = country ? countryName(code) : "Country not found";
+---
+
+<Layout title={`${name} · Moneta`}>
+  {country ? (
+    <>
+      <p class="text-xs text-muted-foreground"><a class="hover:text-foreground" href="/countries">Countries</a> / {name}</p>
+      <h1 class="mt-1 text-3xl font-semibold tracking-tight">{name}</h1>
+      <p class="text-muted-foreground">{regionOf(code)}</p>
+
+      <Figures
+        class="mt-6"
+        items={[
+          { title: "Ships", value: num(country.ships), note: code === "??" ? undefined : `#${rank} country` },
+          { title: "Share of all ships", value: percent(all ? country.ships / all.ships : null) },
+          { title: "Approved hours", value: num(country.hours) },
+          { title: "Shippers", value: num(country.shippers) },
+          { title: "Programs", value: num(country.programs) },
+          { title: "Hours per ship", value: decimal(country.ships ? country.hours / country.ships : null), note: all ? `all: ${decimal(all.hours / all.ships)}` : undefined },
+        ]}
+      />
+
+      {code !== "??" && (
+        <Section title="Top shippers" note={`The 10 with the most approved hours from ${name}, over every program`}>
+          <TopShippers scope="country" id={code} />
+        </Section>
+      )}
+
+      <Section title="Ships per month">
+        <Columns labels={labels} series={[{ name: "Ships", color: SERIES[0], values: mine.slice(from) }]} />
+      </Section>
+      <Section title="Hours and share of the month">
+        <div class="grid gap-8 lg:grid-cols-2">
+          <Columns labels={labels} series={[{ name: "Approved hours", color: SERIES[2], values: hours.slice(from) }]} height={180} />
+          <Columns
+            labels={labels}
+            format={(n) => `${n.toFixed(1)}% of that month's ships`}
+            axis={(n) => `${Math.round(n)}%`}
+            series={[{ name: "Share", color: SERIES[3], values: mine.slice(from).map((v, i) => (monthTotals[i + from] ? (v / monthTotals[i + from]!) * 100 : 0)) }]}
+            height={180}
+          />
+        </div>
+      </Section>
+
+      {country.detail && <CountryBehaviour code={code} detail={country.detail} />}
+
+      <Section title="Programs by ships" note="Programs with at least 5 ships from here. Area is ships.">
+        {programs.length === 0 ? (
+          <p class="text-muted-foreground">No program has 5 or more ships from here.</p>
+        ) : (
+          <>
+            <Treemap items={programs.slice(0, 40).map((p) => ({ name: p.name, value: p.ships, href: `/programs/${p.slug}` }))} />
+            <div class="mt-6">
+              <BarList rows={programs.slice(0, 25).map((p) => ({ name: p.name, value: p.ships, text: num(p.ships), href: `/programs/${p.slug}` }))} />
+            </div>
+          </>
+        )}
+      </Section>
+    </>
+  ) : (
+    <NotFound title="Country not found" text="Ships has no record of a country at this address." href="/countries" action="All countries" />
+  )}
+</Layout>

@@ -13,6 +13,9 @@ import {
   platformSeries,
   programRows,
   programsPerShipper,
+  programTransferTotals,
+  programTypeTotals,
+  receivedBeforeFirstShip,
   schema,
   topFlows,
 } from "@moneta/db";
@@ -27,7 +30,8 @@ import Tabs from "../components/Tabs.astro";
 import { MoneyFlow } from "../components/viz/money-flow";
 import Layout from "../layouts/Layout.astro";
 import { monthName, monthRange } from "../lib/dates";
-import { compactDollars, dollars, flow, num, percent, typeName } from "../lib/format";
+import { compactDollars, dollars, flow, num, percent, total, typeName } from "../lib/format";
+import { followTheMoney, type MoneyPart } from "../lib/money-flow";
 import { MONEY_IN, MONEY_OUT, OTHER, SERIES } from "../lib/palette";
 import { onMonths } from "../lib/series";
 
@@ -87,6 +91,45 @@ const money = view === "money" ? await monthlyMoney() : [];
 const byType = view === "money" ? await moneyByType() : [];
 const fineMonths = view === "money" ? await monthlyFines() : [];
 const fineLines = view === "money" ? await finesList() : [];
+
+// Where program money came from and went, from the ledger and the transfers between organizations.
+const [typeTotals, transferTotals, early] =
+  view === "money" ? await Promise.all([programTypeTotals(), programTransferTotals(), receivedBeforeFirstShip()]) : [[], [], []];
+const programById = new Map(programs.map((p) => [p.id, p]));
+const nameOf = (id: number | null) => programById.get(id ?? 0)?.name;
+const returnedBy = new Map(typeTotals.filter((t) => t.type === "card_grant_return").map((t) => [t.programId, t.in]));
+const parts: MoneyPart[] = [
+  ...typeTotals.flatMap((t) => {
+    const program = nameOf(t.programId);
+    // Transfers are shown by who they were with, and returned grants are taken off the grants.
+    if (!program || t.type === "transfer" || t.type === "card_grant_return") return [];
+    const back = t.type === "card_grant" ? (returnedBy.get(t.programId) ?? 0) : 0;
+    return [
+      { program, side: "in" as const, name: typeName(t.type), cents: t.in },
+      { program, side: "out" as const, name: typeName(t.type), cents: t.out - back },
+    ];
+  }),
+  ...transferTotals.flatMap((t) => {
+    const program = nameOf(t.programId);
+    if (!program) return [];
+    return [{ program, side: t.direction, name: `${t.direction === "in" ? "From" : "To"} ${t.other}`, cents: t.cents }];
+  }),
+];
+const flowing = followTheMoney(parts);
+// Programs that have ended and still have money in their organization.
+const today = new Date().toISOString().slice(0, 10);
+const leftOver = programs
+  .filter((p) => (p.status === "ended" || (p.endsAt && p.endsAt < today)) && (p.balanceCents ?? 0) > 0)
+  .sort((a, b) => b.balanceCents! - a.balanceCents!);
+const fees = typeTotals.filter((t) => t.type === "hcb_fee" || t.type === "bank_fee");
+const feesBy = fees
+  .flatMap((t) => (programById.get(t.programId ?? 0) ? [{ p: programById.get(t.programId ?? 0)!, cents: t.out }] : []))
+  .sort((a, b) => b.cents - a.cents);
+const beforeShips = early
+  .flatMap((e) => (programById.get(e.programId ?? 0) ? [{ p: programById.get(e.programId ?? 0)!, cents: e.cents }] : []))
+  .sort((a, b) => b.cents - a.cents);
+const programBars = (rows: { p: (typeof programs)[number]; cents: number }[], color?: string) =>
+  rows.slice(0, 12).map(({ p, cents }) => ({ name: p.name, value: cents, text: dollars(cents), href: `/programs/${p.slug}?tab=money`, color }));
 
 // Which funds pay which programs, from transfers between HCB organizations.
 const incoming = view === "money" ? await transfersIn() : [];
@@ -230,6 +273,11 @@ const ranked = (pick: (p: (typeof programs)[number]) => number | null) =>
             ]}
           />
         </Section>
+        {flowing.links.length > 0 && (
+          <Section title="Follow the money" note="All time: where program money came from, the ten programs that received most, and where it went. Returned card grants are taken off card grants.">
+            <MoneyFlow client:visible heading={false} tall nodes={flowing.nodes} links={flowing.links} />
+          </Section>
+        )}
         <Section title="Money against work, per program" note="A dot above the line paid out more than $8.50 per approved hour">
           <Scatter
             xLabel="approved hours"
@@ -256,6 +304,17 @@ const ranked = (pick: (p: (typeof programs)[number]) => number | null) =>
           <Section title="Most money out">
             <BarList rows={ranked((p) => p.spentCents).map((p) => ({ name: p.name, value: p.spentCents, text: dollars(p.spentCents), href: `/programs/${p.slug}`, color: MONEY_OUT }))} />
           </Section>
+          <Section title="Still held by ended programs" note={`${num(leftOver.length)} programs, ${dollars(total(leftOver.map((p) => p.balanceCents)))}. A balance can be money still owed, such as grants not yet claimed.`}>
+            <BarList rows={programBars(leftOver.map((p) => ({ p, cents: p.balanceCents! })))} />
+          </Section>
+          <Section title="Received before the first ship" note="Money that reached the organization before Ships approved the program's first ship">
+            <BarList rows={programBars(beforeShips, MONEY_IN)} />
+          </Section>
+          {feesBy.length > 0 && (
+            <Section title="Fees paid to HCB" note={`${dollars(total(feesBy.map((f) => f.cents)))} in all`}>
+              <BarList rows={programBars(feesBy, MONEY_OUT)} />
+            </Section>
+          )}
           <Section title="Biggest balances now">
             <BarList rows={ranked((p) => p.balanceCents).map((p) => ({ name: p.name, value: p.balanceCents, text: dollars(p.balanceCents), href: `/programs/${p.slug}` }))} />
           </Section>

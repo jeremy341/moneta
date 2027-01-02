@@ -1,5 +1,5 @@
 // Queries behind the website. Totals, except the short lists of top shippers.
-import { and, asc, desc, eq, gt, gte, isNotNull, like, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, isNotNull, like, lt, ne, sql } from "drizzle-orm";
 import { db } from "./client.ts";
 import { budgetCents } from "./money.ts";
 import {
@@ -358,6 +358,44 @@ export function topFlows(limit = 20) {
 }
 
 // Money. Every figure is an HCB ledger line of an organization matched to a program by name.
+
+/** Money in and out of each program's organization, by kind of line. */
+export function programTypeTotals() {
+  return db()
+    .select({ programId: transactions.programId, type: transactions.type, in: moneyIn, out: moneyOut })
+    .from(transactions)
+    .where(isNotNull(transactions.programId))
+    .groupBy(transactions.programId, transactions.type);
+}
+
+/** Money each program's organization received from and sent to others, over all time. */
+export function programTransferTotals() {
+  return db()
+    .select({
+      programId: orgTransfers.programId,
+      direction: orgTransfers.direction,
+      other: orgTransfers.other,
+      cents: sum(orgTransfers.cents),
+    })
+    .from(orgTransfers)
+    .groupBy(orgTransfers.programId, orgTransfers.direction, orgTransfers.other);
+}
+
+/** Money that reached each program's organization before Ships approved its first ship. */
+export function receivedBeforeFirstShip() {
+  return db()
+    .select({ programId: transactions.programId, cents: sum(transactions.amountCents) })
+    .from(transactions)
+    .innerJoin(programs, eq(programs.id, transactions.programId))
+    .where(
+      and(
+        gt(transactions.amountCents, 0),
+        ne(transactions.type, "card_grant_return"),
+        lt(transactions.date, programs.firstApproved),
+      ),
+    )
+    .groupBy(transactions.programId);
+}
 
 const matched = (programId?: number) =>
   programId === undefined ? isNotNull(transactions.programId) : eq(transactions.programId, programId);

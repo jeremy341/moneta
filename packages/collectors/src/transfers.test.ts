@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { moved, moves, type StoredTransfer } from "./transfers.ts";
+import { lineType, moved, moves, type StoredTransfer } from "./transfers.ts";
 
 const own = "org_own";
 
@@ -10,6 +10,20 @@ test("a transfer that never happened did not move money", () => {
   for (const status of ["rejected", "canceled", "errored", "scheduled", "pending"]) {
     assert.equal(moved({ ...transfer, status }), false, status);
   }
+});
+
+test("money set aside on a card grant and coming back is not a transfer to anyone", () => {
+  const sources = new Map([
+    ["xfr_grant", own],
+    ["xfr_other", "org_fund"],
+  ]);
+  const line = (amount_cents: number, id: string) => ({ type: "transfer", amount_cents, transfer: { id } });
+  assert.equal(lineType(own, line(500, "xfr_grant"), sources), "card_grant_return");
+  assert.equal(lineType(own, line(-500, "xfr_grant"), sources), "card_grant");
+  // Received from another organization, and sent to one (not on our own list).
+  assert.equal(lineType(own, line(500, "xfr_other"), sources), "transfer");
+  assert.equal(lineType(own, line(-500, "xfr_sent"), sources), "transfer");
+  assert.equal(lineType(own, { type: "card_charge", amount_cents: -5 }, sources), "card_charge");
 });
 
 test("money received and sent between organizations", () => {

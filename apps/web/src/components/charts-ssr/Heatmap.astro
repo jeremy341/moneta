@@ -1,0 +1,69 @@
+---
+// Rows against columns, brighter for more.
+import { heat, RAMP_STEPS } from "../../lib/palette";
+
+interface Props {
+  columns: string[];
+  rows: { label: string; href?: string; values: (number | null)[]; tips?: string[] }[];
+  /** Scale each row against its own largest value, to compare shapes. */
+  perRow?: boolean;
+  format?: (n: number) => string;
+  labelWidth?: string;
+  /** Name every column, written downwards. For columns that are names, not months. */
+  slanted?: boolean;
+}
+
+const { columns, rows, perRow = false, format = (n: number) => n.toLocaleString("en-US"), labelWidth = "9rem", slanted = false } = Astro.props;
+const all = Math.max(0, ...rows.flatMap((r) => r.values.map((v) => v ?? 0)));
+const every = slanted ? 1 : Math.max(1, Math.ceil(columns.length / 8));
+const template = `grid-template-columns:${labelWidth} repeat(${columns.length}, minmax(0, 1fr))`;
+---
+
+{
+  rows.length === 0 ? (
+    <p class="text-muted-foreground">No data.</p>
+  ) : (
+    <figure>
+      <div class="overflow-x-auto pb-1">
+        <div style={`min-width:calc(${labelWidth} + ${columns.length * (slanted ? 22 : 11)}px)`}>
+          {rows.map((row) => {
+            const max = perRow ? Math.max(0, ...row.values.map((v) => v ?? 0)) : all;
+            return (
+              <div class="grid gap-px pb-px" style={template}>
+                {row.href ? (
+                  <a class="truncate pr-2 text-xs underline-offset-4 hover:underline" href={row.href}>{row.label}</a>
+                ) : (
+                  <span class="truncate pr-2 text-xs">{row.label}</span>
+                )}
+                {row.values.map((value, i) => (
+                  <span
+                    class="h-4 rounded-[2px] hover:ring-1 hover:ring-foreground"
+                    style={`background:${value === null ? "transparent" : heat(value, max)}`}
+                    data-tip={value === null ? undefined : `${row.label}, ${columns[i]}\n${row.tips?.[i] ?? format(value)}`}
+                  />
+                ))}
+              </div>
+            );
+          })}
+          <div class="grid gap-px text-[11px] text-muted-foreground" style={template}>
+            <span />
+            {columns.map((c, i) =>
+              slanted ? (
+                <span class="flex h-28 justify-center overflow-hidden pt-1">
+                  <span class="truncate [writing-mode:vertical-rl]">{c}</span>
+                </span>
+              ) : (
+                <span class="overflow-visible whitespace-nowrap">{i % every === 0 ? c : ""}</span>
+              ),
+            )}
+          </div>
+        </div>
+      </div>
+      <p class="mt-2 flex items-center gap-1 text-[11px] text-muted-foreground">
+        Less
+        {RAMP_STEPS.map((color) => <i class="size-2.5 rounded-[2px]" style={`background:${color}`} />)}
+        More{perRow ? ", scaled per row" : ""}
+      </p>
+    </figure>
+  )
+}

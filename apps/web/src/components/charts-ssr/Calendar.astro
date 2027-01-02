@@ -1,0 +1,61 @@
+---
+// One square per day, a column per week, like a contribution graph.
+import { heat } from "../../lib/palette";
+
+interface Props {
+  days: { date: string; value: number }[];
+  unit?: string;
+}
+
+const { days, unit = "ships" } = Astro.props;
+const DAY = 86_400_000;
+const values = new Map(days.map((d) => [d.date, d.value]));
+const max = Math.max(0, ...days.map((d) => d.value));
+const years = [...new Set(days.map((d) => d.date.slice(0, 4)))].sort().reverse();
+
+const weeksOf = (year: string) => {
+  const first = Date.parse(`${year}-01-01T00:00:00Z`);
+  const last = Date.parse(`${year}-12-31T00:00:00Z`);
+  // Weeks start on Monday.
+  const blanks = (new Date(first).getUTCDay() + 6) % 7;
+  const cells: ({ date: string; value: number } | null)[] = Array(blanks).fill(null);
+  for (let at = first; at <= last; at += DAY) {
+    const date = new Date(at).toISOString().slice(0, 10);
+    cells.push({ date, value: values.get(date) ?? 0 });
+  }
+  return cells;
+};
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+---
+
+{
+  days.length === 0 ? (
+    <p class="text-muted-foreground">No data.</p>
+  ) : (
+    <div class="grid gap-4">
+      {years.map((year) => (
+        <figure class="overflow-x-auto">
+          <figcaption class="mb-1 text-xs text-muted-foreground tabular-nums">
+            {year}: {days.filter((d) => d.date.startsWith(year)).reduce((n, d) => n + d.value, 0).toLocaleString("en-US")} {unit}
+          </figcaption>
+          <div class="min-w-[44rem]">
+            <div class="flex text-[11px] text-muted-foreground">{months.map((m) => <span class="flex-1">{m}</span>)}</div>
+            <div class="grid grid-flow-col grid-rows-7 gap-[2px]" style="grid-auto-columns:minmax(0,1fr)">
+              {weeksOf(year).map((cell) =>
+                cell ? (
+                  <span
+                    class="aspect-square rounded-[2px] hover:ring-1 hover:ring-foreground"
+                    style={`background:${heat(cell.value, max)}`}
+                    data-tip={`${cell.date}\n${cell.value.toLocaleString("en-US")} ${unit}`}
+                  />
+                ) : (
+                  <span />
+                ),
+              )}
+            </div>
+          </div>
+        </figure>
+      ))}
+    </div>
+  )
+}

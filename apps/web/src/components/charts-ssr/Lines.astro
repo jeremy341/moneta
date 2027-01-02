@@ -1,0 +1,65 @@
+---
+// Several lines on one scale. Hovering a column lists every line's value there.
+interface Props {
+  labels: string[];
+  series: { name: string; color: string; values: (number | null)[] }[];
+  format?: (n: number) => string;
+  height?: number;
+  /** Short form for the axis, for values that are not plain numbers, such as cents. */
+  axis?: (n: number) => string;
+  /** Written after each axis number, such as %. */
+  suffix?: string;
+}
+
+const { labels, series, format = (n: number) => Math.round(n).toLocaleString("en-US"), height = 240, suffix = "", axis: short } = Astro.props;
+const peak = Math.max(0, ...series.flatMap((s) => s.values.map((v) => v ?? 0)));
+const step = peak > 0 ? 10 ** Math.floor(Math.log10(peak)) : 1;
+const top = [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10].map((k) => k * step).find((v) => v >= peak) ?? 1;
+const axis = new Intl.NumberFormat("en-US", { notation: "compact" });
+const x = (i: number) => (labels.length < 2 ? 50 : (i / (labels.length - 1)) * 100);
+const path = (values: (number | null)[]) =>
+  values
+    .flatMap((v, i) => (v === null ? [] : [`${x(i).toFixed(2)},${(100 - (v / top) * 100).toFixed(2)}`]))
+    .map((point, i) => `${i ? "L" : "M"}${point}`)
+    .join("");
+const every = Math.max(1, Math.ceil(labels.length / 6));
+---
+
+{peak === 0 ? <p class="text-muted-foreground">No data.</p> : (
+<figure>
+  <ul class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+    {series.map((s) => (
+      <li class="flex items-center gap-1.5">
+        <i class="h-0.5 w-3" style={`background:${s.color}`} />
+        {s.name}
+      </li>
+    ))}
+  </ul>
+  <div class="flex gap-2">
+    <div class="flex w-10 shrink-0 flex-col justify-between text-right text-[11px] text-muted-foreground tabular-nums" style={`height:${height}px`}>
+      {[1, 0.5, 0].map((k) => <span class="leading-none">{short ? short(top * k) : axis.format(top * k) + (k ? suffix : "")}</span>)}
+    </div>
+    <div class="min-w-0 flex-1">
+      <div class="relative" style={`height:${height}px`}>
+        <div class="absolute inset-x-0 top-0 border-t" />
+        <div class="absolute inset-x-0 top-1/2 border-t" />
+        <div class="absolute inset-x-0 bottom-0 border-t" />
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="absolute inset-0 size-full overflow-visible" aria-hidden="true">
+          {series.map((s) => <path d={path(s.values)} fill="none" stroke={s.color} stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" />)}
+        </svg>
+        <div class="absolute inset-0 flex">
+          {labels.map((label, i) => (
+            <span
+              class="min-w-0 flex-1 hover:bg-white/5"
+              data-tip={[label, ...series.flatMap((s) => (s.values[i] === null || s.values[i] === undefined ? [] : [`${s.name}: ${format(s.values[i]!)}`]))].join("\n")}
+            />
+          ))}
+        </div>
+      </div>
+      <div class="relative mt-1 h-4 text-[11px] text-muted-foreground">
+        {labels.map((label, i) => i % every === 0 && <span class="absolute whitespace-nowrap" style={`left:${(i / labels.length) * 100}%`}>{label}</span>)}
+      </div>
+    </div>
+  </div>
+</figure>
+)}

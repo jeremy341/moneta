@@ -8,24 +8,23 @@ import { Grid } from "@/components/charts/grid";
 import { ChartTooltip } from "@/components/charts/tooltip/chart-tooltip";
 import { XAxis } from "@/components/charts/x-axis";
 import { YAxis } from "@/components/charts/y-axis";
-import { dayLabels, localDate } from "@/lib/dates";
-import { CHART_SIZE, ChartHeader, Empty, usd } from "./shared";
+import { localDate, monthName } from "@/lib/dates";
+import { CHART_SIZE, ChartHeader, Empty, usd, usdShort } from "./shared";
 
 interface Props {
-  /** Whole cents. */
-  weeks: { week: string; in: number; out: number; net: number }[];
+  /** Every month, in whole cents. `net` is the running difference. */
+  months: { month: string; in: number; out: number; net: number }[];
 }
 
-/** The balance on top, and money in (up) and out (down) per week below it. */
-export function MoneyChart({ weeks }: Props) {
-  const labels = dayLabels(weeks.map((w) => w.week));
-  const balance = weeks.map((w) => ({ date: localDate(w.week), net: w.net / 100 }));
-  const flows = weeks.map((w, i) => ({ week: labels[i]!, in: w.in / 100, out: -w.out / 100 }));
+/** The running difference on top, and money in (up) and out (down) per month below it. */
+export function MoneyChart({ months }: Props) {
+  const balance = months.map((m) => ({ date: localDate(m.month), net: m.net / 100 }));
+  const flows = months.map((m) => ({ month: monthName(m.month), in: m.in / 100, out: -m.out / 100 }));
 
-  if (weeks.length === 0) {
+  if (months.length === 0) {
     return (
       <>
-        <ChartHeader title="Money not yet spent" />
+        <ChartHeader title="In minus out, running total" />
         <Empty>No HCB data.</Empty>
       </>
     );
@@ -33,19 +32,19 @@ export function MoneyChart({ weeks }: Props) {
 
   return (
     <>
-      <ChartHeader title="Money not yet spent" note="Running difference of matched HCB transactions" />
+      <ChartHeader title="In minus out, running total" note="From the matched HCB organization" />
       <AreaChart data={balance} {...CHART_SIZE}>
         <Grid horizontal />
         <Area dataKey="net" fillOpacity={0.3} curve={curveStepAfter} />
-        <XAxis numTicks={{ base: 3, sm: 5 }} />
-        <YAxis formatValue={usd} />
+        <XAxis numTicks={{ base: 3, sm: 5 }} labels={months.map((m) => monthName(m.month))} />
+        <YAxis formatValue={usdShort} />
         <ChartTooltip
-          rows={(point) => [{ color: "var(--chart-1)", label: "Not spent", value: usd(point.net as number) }]}
+          rows={(point) => [{ color: "var(--chart-1)", label: "Running total", value: usd(point.net as number) }]}
         />
       </AreaChart>
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-        <h3 className="font-medium">Money in and out per week</h3>
+        <h3 className="font-medium">Money in and out per month</h3>
         <p className="flex gap-4 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <i className="size-2 rounded-xs bg-money-in" /> In
@@ -55,12 +54,12 @@ export function MoneyChart({ weeks }: Props) {
           </span>
         </p>
       </div>
-      <BarChart data={flows} xDataKey="week" barGap={0.3} stacked {...CHART_SIZE}>
+      <BarChart data={flows} xDataKey="month" barGap={0.3} stacked {...CHART_SIZE}>
         <Grid horizontal />
         <Bar dataKey="in" fill="var(--money-in)" lineCap="butt" />
         <Bar dataKey="out" fill="var(--money-out)" lineCap="butt" />
         <BarXAxis maxLabels={{ base: 4, sm: 6 }} />
-        <YAxis formatValue={usd} />
+        <YAxis formatValue={usdShort} />
         <ChartTooltip
           rows={(point) => [
             { color: "var(--money-in)", label: "In", value: usd(point.in as number) },

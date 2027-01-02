@@ -1,0 +1,43 @@
+---
+// A choropleth. Countries link to their page.
+import { countryName, MAP, MAP_SHAPES, mapDot } from "../../lib/geo";
+import { heat, RAMP_STEPS } from "../../lib/palette";
+
+interface Props {
+  /** Ships per two letter country code. */
+  values: Map<string, number>;
+  unit?: string;
+  link?: boolean;
+}
+
+const { values, unit = "ships", link = true } = Astro.props;
+const max = Math.max(0, ...[...values].filter(([code]) => code !== "??" && code !== "ZZ").map(([, v]) => v));
+const tip = (code: string) => `${countryName(code)}\n${(values.get(code) ?? 0).toLocaleString("en-US")} ${unit}`;
+const dots = [...values.keys()].flatMap((code) => {
+  const at = mapDot(code);
+  return at ? [{ code, ...at }] : [];
+});
+---
+
+<figure>
+  <svg viewBox={`0 0 ${MAP.width} ${MAP.height}`} class="w-full" role="img" aria-label={`World map of ${unit} by country`}>
+    {
+      MAP_SHAPES.map(({ code, d }) => {
+        const value = code ? (values.get(code) ?? 0) : 0;
+        const shape = <path d={d} fill={heat(value, max)} stroke="#000" stroke-width="0.6" class="hover:stroke-foreground" data-tip={code ? tip(code) : undefined} />;
+        return link && code && value ? <a href={`/countries/${code.toLowerCase()}`}>{shape}</a> : shape;
+      })
+    }
+    {
+      dots.map(({ code, x, y }) => {
+        const dot = <circle cx={x} cy={y} r="3.5" fill={heat(values.get(code) ?? 0, max)} stroke="#000" data-tip={tip(code)} />;
+        return link ? <a href={`/countries/${code.toLowerCase()}`}>{dot}</a> : dot;
+      })
+    }
+  </svg>
+  <p class="mt-2 flex items-center gap-1 text-[11px] text-muted-foreground">
+    Fewer
+    {RAMP_STEPS.map((color) => <i class="size-2.5 rounded-[2px]" style={`background:${color}`} />)}
+    More {unit}
+  </p>
+</figure>

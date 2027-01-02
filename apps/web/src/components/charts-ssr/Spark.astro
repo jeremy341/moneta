@@ -1,0 +1,17 @@
+---
+// A small shape of a series. No axes: it shows the shape, not the values.
+interface Props {
+  values: number[];
+  class?: string;
+}
+
+const { values, class: extra = "h-6 w-24" } = Astro.props;
+const max = Math.max(1, ...values);
+const points = values
+  .map((v, i) => `${((i / Math.max(1, values.length - 1)) * 100).toFixed(1)},${(22 - (v / max) * 20).toFixed(1)}`)
+  .join(" ");
+---
+
+<svg viewBox="0 0 100 24" preserveAspectRatio="none" class={extra} aria-hidden="true">
+  {values.length > 1 && <polyline points={points} fill="none" stroke="#3987e5" stroke-width="1.5" vector-effect="non-scaling-stroke" />}
+</svg>

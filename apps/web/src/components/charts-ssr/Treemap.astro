@@ -1,0 +1,46 @@
+---
+// Area for size. Labels only where they fit.
+import { hierarchy, treemap, treemapSquarify } from "d3-hierarchy";
+
+interface Props {
+  items: { name: string; value: number; href?: string; tip?: string }[];
+}
+
+const { items } = Astro.props;
+const W = 1000;
+const H = 460;
+type Node = { children?: Node[]; item?: Props["items"][number] };
+const root = hierarchy<Node>({ children: items.map((item) => ({ item })) })
+  .sum((d) => d.item?.value ?? 0)
+  .sort((a, b) => b.value! - a.value!);
+const leaves = treemap<Node>().tile(treemapSquarify.ratio(1.4)).size([W, H]).paddingInner(2)(root).leaves();
+const max = Math.max(1, ...items.map((i) => i.value));
+const shade = (value: number) => `color-mix(in oklab, #3987e5 ${Math.round(18 + 62 * Math.sqrt(value / max))}%, #000)`;
+---
+
+<div class="relative w-full" style={`aspect-ratio:${W}/${H}`}>
+  {
+    items.length > 0 &&
+      leaves.map((leaf) => {
+        const item = leaf.data.item!;
+        const width = ((leaf.x1 - leaf.x0) / W) * 100;
+        const height = ((leaf.y1 - leaf.y0) / H) * 100;
+        const Tag = item.href ? "a" : "span";
+        return (
+          <Tag
+            href={item.href}
+            class="absolute overflow-hidden rounded-[3px] hover:ring-1 hover:ring-foreground"
+            style={`left:${(leaf.x0 / W) * 100}%;top:${(leaf.y0 / H) * 100}%;width:${width}%;height:${height}%;background:${shade(item.value)}`}
+            data-tip={item.tip ?? `${item.name}\n${item.value.toLocaleString("en-US")}`}
+          >
+            {width > 7 && height > 8 && (
+              <span class="block truncate px-1.5 pt-1 text-[11px] leading-tight sm:text-xs">
+                {item.name}
+                {height > 14 && <span class="block text-foreground/70 tabular-nums">{item.value.toLocaleString("en-US")}</span>}
+              </span>
+            )}
+          </Tag>
+        );
+      })
+  }
+</div>

@@ -5,7 +5,11 @@ export const count = (value: number) => value.toLocaleString("en-US");
 
 export const usd = (value: number) => `${value < 0 ? "-" : ""}$${Math.abs(value).toLocaleString("en-US")}`;
 
-export const CHART_MARGIN = { top: 16, right: 24, bottom: 36, left: 56 };
+const short = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+/** Dollars in the short form an axis has room for, such as $120K. */
+export const usdShort = (value: number) => `${value < 0 ? "-" : ""}$${short.format(Math.abs(value))}`;
+
+export const CHART_MARGIN ={ top: 16, right: 24, bottom: 36, left: 56 };
 
 /** Charts take their height from the class, not from a fixed ratio. */
 export const CHART_SIZE = { aspectRatio: "auto", className: "h-60", margin: CHART_MARGIN };

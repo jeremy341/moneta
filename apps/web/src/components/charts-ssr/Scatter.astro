@@ -1,0 +1,72 @@
+---
+// One dot per program on two log scales, with an optional line of constant ratio.
+interface Props {
+  points: { x: number; y: number; name: string; href: string; tip: string }[];
+  xLabel: string;
+  yLabel: string;
+  /** Draws y = slope × x. */
+  line?: { slope: number; label: string };
+  height?: number;
+}
+
+const { points, xLabel, yLabel, line, height = 340 } = Astro.props;
+const usable = points.filter((p) => p.x > 0 && p.y > 0);
+const domain = (values: number[]) => {
+  const low = Math.floor(Math.log10(Math.min(...values)));
+  const high = Math.ceil(Math.log10(Math.max(...values)));
+  return [low, Math.max(high, low + 1)] as const;
+};
+const [x0, x1] = usable.length ? domain(usable.map((p) => p.x)) : [0, 1];
+const [y0, y1] = usable.length ? domain(usable.map((p) => p.y)) : [0, 1];
+const px = (v: number) => ((Math.log10(v) - x0) / (x1 - x0)) * 100;
+const py = (v: number) => 100 - ((Math.log10(v) - y0) / (y1 - y0)) * 100;
+const short = new Intl.NumberFormat("en-US", { notation: "compact" });
+const decades = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => 10 ** (from + i));
+// The part of the line that is inside the plot.
+const from = line ? Math.max(10 ** x0, 10 ** y0 / line.slope) : 0;
+const to = line ? Math.min(10 ** x1, 10 ** y1 / line.slope) : 0;
+---
+
+{
+  usable.length === 0 ? (
+    <p class="text-muted-foreground">No data.</p>
+  ) : (
+    <figure>
+      <figcaption class="mb-2 text-xs text-muted-foreground">
+        Up: {yLabel}. Right: {xLabel}. Both scales grow tenfold per step.{line && ` Dashed line: ${line.label}.`}
+      </figcaption>
+      <div class="flex gap-2">
+        <div class="relative w-10 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums" style={`height:${height}px`}>
+          {decades(y0, y1).map((v) => <span class="absolute right-0 -translate-y-1/2 leading-none" style={`top:${py(v)}%`}>{short.format(v)}</span>)}
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="relative" style={`height:${height}px`}>
+            {decades(y0, y1).map((v) => <div class="absolute inset-x-0 border-t" style={`top:${py(v)}%`} />)}
+            {decades(x0, x1).map((v) => <div class="absolute inset-y-0 border-l" style={`left:${px(v)}%`} />)}
+            {line && from < to && (
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="absolute inset-0 size-full" aria-hidden="true">
+                <line x1={px(from)} y1={py(from * line.slope)} x2={px(to)} y2={py(to * line.slope)} stroke="#8f8f8f" stroke-dasharray="4 4" vector-effect="non-scaling-stroke" />
+              </svg>
+            )}
+            {usable.map((p) => (
+              <a
+                href={p.href}
+                aria-label={p.name}
+                class="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#3987e5]/70 ring-1 ring-black hover:bg-foreground"
+                style={`left:${px(p.x)}%;top:${py(p.y)}%`}
+                data-tip={p.tip}
+              />
+            ))}
+          </div>
+          <div class="relative mt-1 h-4 text-[11px] text-muted-foreground tabular-nums">
+            {decades(x0, x1).map((v, i, all) => (
+              <span class:list={["absolute whitespace-nowrap", i === all.length - 1 ? "-translate-x-full" : i && "-translate-x-1/2"]} style={`left:${px(v)}%`}>
+                {short.format(v)}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </figure>
+  )
+}

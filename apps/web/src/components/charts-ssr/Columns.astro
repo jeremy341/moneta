@@ -1,0 +1,146 @@
+---
+// Columns over time: stacked, side by side, or each column as shares of its own total.
+interface Props {
+  labels: string[];
+  series: { name: string; color: string; values: number[] }[];
+  mode?: "stack" | "group" | "share";
+  format?: (n: number) => string;
+  /** Short form for the axis. */
+  axis?: (n: number) => string;
+  height?: number;
+  /** Things that happened, marked above their column. */
+  markers?: { index: number; label: string }[];
+  /** The labels are names, not periods, so every column needs its own. */
+  categories?: boolean;
+}
+
+const plain = (n: number) => Math.round(n).toLocaleString("en-US");
+const {
+  labels,
+  series,
+  mode = "stack",
+  format = plain,
+  axis = (n: number) => new Intl.NumberFormat("en-US", { notation: "compact" }).format(n),
+  height = 220,
+  markers = [],
+  categories = false,
+} = Astro.props;
+
+const totals = labels.map((_, i) => series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0));
+const peak = Math.max(0, ...(mode === "group" ? series.flatMap((s) => s.values) : totals));
+
+/** The next round number above the largest value. */
+function ceiling(n: number) {
+  if (n <= 0) return 1;
+  const step = 10 ** Math.floor(Math.log10(n));
+  return [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10].map((k) => k * step).find((v) => v >= n)!;
+}
+const top = mode === "share" ? 1 : ceiling(peak);
+const ticks = [1, 0.5, 0].map((k) => (mode === "share" ? `${k * 100}%` : axis(top * k)));
+
+const size = (value: number, i: number) => `${((mode === "share" ? value / (totals[i] || 1) : value / top) * 100).toFixed(3)}%`;
+const tip = (i: number) =>
+  [
+    labels[i]!,
+    ...series
+      .filter((s) => series.length === 1 || (s.values[i] ?? 0) !== 0)
+      .map((s) => `${s.name}: ${format(s.values[i] ?? 0)}${mode === "share" && totals[i] ? ` (${Math.round(((s.values[i] ?? 0) / totals[i]!) * 100)}%)` : ""}`),
+    ...markers.filter((m) => m.index === i).map((m) => m.label),
+  ].join("\n");
+
+const every = labels.length <= 8 ? 1 : Math.ceil(labels.length / 6);
+const marked = new Set(markers.map((m) => m.index));
+---
+
+{
+  labels.length === 0 || peak === 0 ? (
+    <p class="text-muted-foreground">No data.</p>
+  ) : (
+    <figure>
+      {series.length > 1 && (
+        <ul class="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          {series.map((s) => (
+            <li class="flex items-center gap-1.5">
+              <i class="size-2 rounded-[2px]" style={`background:${s.color}`} />
+              {s.name}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div class="flex gap-2">
+        <div class="flex w-10 shrink-0 flex-col justify-between text-right text-[11px] text-muted-foreground tabular-nums" style={`height:${height}px`}>
+          {ticks.map((t) => <span class="leading-none">{t}</span>)}
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="relative" style={`height:${height}px`}>
+            <div class="absolute inset-x-0 top-0 border-t" />
+            <div class="absolute inset-x-0 top-1/2 border-t" />
+            <div class="absolute inset-x-0 bottom-0 border-t" />
+            <div class:list={["relative flex h-full items-end", labels.length > 60 ? "gap-px" : "gap-[2px]"]}>
+              {labels.map((_, i) => (
+                <div
+                  class:list={["flex h-full min-w-0 flex-1 hover:bg-white/5", mode === "group" ? "items-end gap-px" : "flex-col-reverse gap-px"]}
+                  data-tip={tip(i)}
+                >
+                  {series.map((s) => {
+                    const value = s.values[i] ?? 0;
+                    return mode === "group" ? (
+                      <div class="min-w-0 flex-1 rounded-t-[2px]" style={`height:${size(value, i)};background:${s.color}`} />
+                    ) : value > 0 ? (
+                      <div class="w-full shrink-0 last:rounded-t-[2px]" style={`height:${size(value, i)};background:${s.color}`} />
+                    ) : null;
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+          {markers.length > 0 && (
+            <div class="flex gap-[2px]" aria-hidden="true">
+              {labels.map((_, i) => (
+                <span class="flex h-2 min-w-0 flex-1 justify-center">{marked.has(i) && <i class="mt-0.5 size-1.5 rounded-full bg-foreground" />}</span>
+              ))}
+            </div>
+          )}
+          {categories && (
+            <div class="mt-1 flex gap-[2px] text-[11px] leading-tight text-muted-foreground">
+              {labels.map((label) => (
+                <span class="flex min-w-0 flex-1 justify-center text-center break-words max-sm:h-24 max-sm:[writing-mode:vertical-rl]">{label}</span>
+              ))}
+            </div>
+          )}
+          <div class:list={["relative mt-1 h-4 text-[11px] text-muted-foreground", categories && "hidden"]}>
+            {labels.map(
+              (label, i) =>
+                i % every === 0 && (
+                  <span class:list={["absolute whitespace-nowrap", i % (every * 2) && "max-sm:hidden"]} style={`left:${(i / labels.length) * 100}%`}>
+                    {label}
+                  </span>
+                ),
+            )}
+          </div>
+        </div>
+      </div>
+      <details class="mt-1 text-xs">
+        <summary class="cursor-pointer text-muted-foreground hover:text-foreground">Show as table</summary>
+        <div class="mt-2 max-h-64 overflow-auto">
+          <table class="w-full tabular-nums">
+            <thead class="text-muted-foreground">
+              <tr>
+                <th class="py-1 text-left font-normal">{categories ? "Group" : "Period"}</th>
+                {series.map((s) => <th class="py-1 text-right font-normal">{s.name}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {labels.map((label, i) => (
+                <tr class="border-t">
+                  <td class="py-1">{label}</td>
+                  {series.map((s) => <td class="py-1 text-right">{format(s.values[i] ?? 0)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </figure>
+  )
+}

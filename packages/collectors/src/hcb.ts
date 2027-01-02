@@ -2,7 +2,7 @@
 import { db, schema } from "@moneta/db";
 import { and, eq, isNull, like, lt, notInArray, or, sql } from "drizzle-orm";
 import { request } from "./http.ts";
-import { moved, moves, type HcbTransfer } from "./transfers.ts";
+import { lineType, moved, moves, type HcbTransfer } from "./transfers.ts";
 import { insertAll, normalise, saveMeta } from "./util.ts";
 
 const API = "https://hcb.hackclub.com/api/v3";
@@ -166,6 +166,7 @@ export async function importHcb() {
           donationLink: org.donation_link ?? null,
         },
       });
+      const sources = new Map(received.map((r) => [r.id, r.source_organization?.id ?? null]));
       const rows = txns
         .filter((row) => !row.pending)
         .map((row) => ({
@@ -173,7 +174,7 @@ export async function importHcb() {
           orgId: org.id,
           date: row.date,
           amountCents: row.amount_cents,
-          type: row.type,
+          type: lineType(org.id, row, sources),
           transferId: row.transfer?.id ?? null,
           programId,
           matchMethod: "org name",

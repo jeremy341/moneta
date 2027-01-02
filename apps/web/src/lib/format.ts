@@ -33,6 +33,8 @@ export const total = (values: (number | null)[]) => {
 /** HCB's own transaction kinds. */
 const types: Record<string, string> = {
   card_charge: "Card charges",
+  card_grant: "Card grants",
+  card_grant_return: "Card grants returned",
   transfer: "Transfers",
   donation: "Donations",
   invoice: "Invoices",
@@ -41,7 +43,10 @@ const types: Record<string, string> = {
   check_deposit: "Check deposits",
   reimbursed_expense: "Reimbursements",
   bank_account_transaction: "Bank transactions",
+  wire_transfer: "Wire transfers",
   wise_transfer: "Wise transfers",
+  paypal_transfer: "PayPal transfers",
+  hcb_fee: "HCB fees",
 };
 
 export const typeName = (type: string) => types[type] ?? type.replaceAll("_", " ");

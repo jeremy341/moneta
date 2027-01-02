@@ -43,7 +43,9 @@ const outSeries = [
 ].filter((s) => s.values.some(Boolean));
 
 const cards = outLines.filter((t) => t.type === "card_charge");
-const grants = outLines.filter((t) => t.type === "card_grant" || (t.type === "transfer" && false));
+const grants = outLines.filter((t) => t.type === "card_grant");
+// Grants cancelled or left unspent, coming back to the organization.
+const returned = inLines.filter((t) => t.type === "card_grant_return");
 
 const SIZES = [
   ["under $10", 1_000],
@@ -74,7 +76,11 @@ const biggest = (rows: typeof ledger) => [...rows].sort((a, b) => Math.abs(b.amo
           { title: "Average payment", value: money(Math.round(ratio(amounts(outLines), outLines.length) ?? 0)) },
           { title: "Payments in", value: num(inLines.length) },
           { title: "Card charges", value: dollars(amounts(cards)), note: `${num(cards.length)} charges` },
-          { title: "Card grants", value: dollars(amounts(grants)), note: `${num(grants.length)} grants` },
+          {
+            title: "Card grants",
+            value: dollars(amounts(grants)),
+            note: returned.length ? `${dollars(amounts(returned))} came back` : `${num(grants.length)} set aside`,
+          },
           { title: "Receipts missing", value: percent(ratio(missing, receipted.length)), note: `${num(missing)} of ${num(receipted.length)}` },
           { title: "First line", value: ledger[0]!.date, note: `last ${ledger.at(-1)!.date}` },
         ]}

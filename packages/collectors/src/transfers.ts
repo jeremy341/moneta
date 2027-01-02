@@ -15,6 +15,20 @@ const NOT_MOVED = new Set(["rejected", "canceled", "errored", "scheduled", "pend
 
 export const moved = (transfer: HcbTransfer) => !NOT_MOVED.has(transfer.status ?? "");
 
+/**
+ * The kind of a ledger line, telling money that stayed inside the organization apart from money
+ * sent to or received from another. `sources` says where each transfer into this organization
+ * came from, by transfer id.
+ */
+export function lineType(
+  own: string,
+  line: { type: string; amount_cents: number; transfer?: { id: string } | null },
+  sources: Map<string, string | null>,
+) {
+  if (line.type !== "transfer" || !line.transfer || sources.get(line.transfer.id) !== own) return line.type;
+  return line.amount_cents > 0 ? "card_grant_return" : "card_grant";
+}
+
 /** A transfer into an organization, as stored. A side is null when HCB does not show it. */
 export interface StoredTransfer {
   fromOrg: string | null;

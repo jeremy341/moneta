@@ -42,8 +42,8 @@ figure, for a program or a person, as what Unified holds, not as everything that
 | Which programs keep newcomers? | Ships | Ranking | Built |
 | Where do shippers go next? | Ships | From-to grid, biggest moves | Built |
 | Which programs share shippers? | Ships | Overlap table | Built |
-| How fast does a program burn out? Share of its ships in the first 90 days | Ships | Decay curve per program | Ready |
-| Which programs are alike? Compare topic, country and hours mix | Ships | "Similar programs" on each program page | Ready |
+| How fast does a program burn out? Share of its ships in the first 90 days | Ships | Share on each Activity tab (built), decay curve per program | Ready |
+| Which programs are alike? Compare topic, country and hours mix | Ships | "Similar programs" on each program page | Built |
 | Does a big launch pull shippers from running programs? | Ships | Lines around the launch month | Ready |
 | Does a program reach new countries or the same ones again? | Ships | Newcomers by country per program | Ready |
 | How long does a program take from opening to first approval? | Catalog + Ships | Dot plot | Ready, but only 9 programs have both dates |
@@ -79,11 +79,11 @@ figure, for a program or a person, as what Unified holds, not as everything that
 | Who funds whom | HCB transfers | Flow diagram | Built |
 | Cost per approved hour | HCB + Ships | Ranking | Built |
 | How long after the work does the money leave? | HCB + Ships | Payout lag | Built |
-| How much was received before the first ship? | HCB + Ships | Timeline per program | Ready |
-| Money still in accounts of ended programs | HCB + Catalog | Table | Ready. Careful wording: a balance can be owed |
-| Fees paid to HCB | HCB | One total per program | Ready |
+| How much was received before the first ship? | HCB + Ships | Money stats (built), timeline per program | Built |
+| Money still in accounts of ended programs | HCB + Catalog | Money stats | Built. Careful wording: a balance can be owed |
+| Fees paid to HCB | HCB | Money stats | Built |
 | Do paid hours match approved hours? | HCB + Ships | Actual against estimate | Ready. Only where the org is clearly one program |
-| Balance history | HCB | Line | Import: HCB gives today's balance only, so save it daily from now on |
+| Balance history | HCB | Line | Built: saved on every import, so run it daily |
 | What $8.50 an hour buys in each country | Ships + World Bank PPP | Map or bars | Ask: new source |
 
 ## 5. Events and time
@@ -148,6 +148,5 @@ program's launch, when output rises anyway, and batch days can swing either wind
 ## Suggested order
 
 1. Batch-day markers, because every time chart depends on them.
-2. Similar programs and first-90-days share on each program page.
-3. Money before first ship, and balances of ended programs.
-4. Start saving HCB balances daily. The history cannot be recovered later.
+2. A decay curve for each program.
+3. Run the HCB import at least daily, because each day's balance is saved only then.

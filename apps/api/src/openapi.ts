@@ -201,7 +201,7 @@ Only what Ships publishes about a person is here. No emails, Slack ids or transa
       "Money and events",
       "HCB ledger lines",
       "Lines of organizations matched to a program. Amounts, dates and kinds only, without their text.",
-      [program, query("direction", "Money in or out.", pick("in", "out")), query("type", "HCB's kind of line."), ...dates, ...paging(1000)],
+      [program, query("direction", "Money in or out.", pick("in", "out")), query("type", "HCB's kind of line. `card_grant_return` is Moneta's name for grant money coming back."), ...dates, ...paging(1000)],
       pageOf("Transaction", { totals: obj({ transactions: int }) }),
     ),
     "/fines": get("Money and events", "Fines", "Fines charged and returned. A negative amount is a return.", [program], answer(list(any))),

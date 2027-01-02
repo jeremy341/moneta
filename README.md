@@ -38,8 +38,17 @@ npm run api       # the API on its own, at http://localhost:3000/api/v1. The sit
 
 ## Data
 
-No keys are needed. `npm run collect` takes several minutes, mostly for HCB. Run one source with
-`npm run collect -- ships` (also `catalog`, `events`, `fines`, `hcb`, `logged`). Shipper totals are counted in memory.
+No keys are needed. The first `npm run collect` takes about 45 minutes, mostly for HCB. Later runs read only the
+HCB organizations and program timelines that changed. Run one source with `npm run collect -- ships` (also `catalog`,
+`events`, `fines`, `hcb`, `logged`). Shipper totals are counted in memory.
+
+- `SHIPS_API_KEY`: your own Ships key, which allows ten times as many requests.
+- `HCB_FULL=1`: read every HCB ledger again. Each is read at least daily without it.
+- `SHIPS_ACCEPT_SMALLER=1`: load a Ships export that has far fewer ships than are stored.
+- Behind a proxy, set `NODE_USE_ENV_PROXY=1` so the collectors use `HTTPS_PROXY`.
+- Run the `hcb` import at least once a day: HCB gives only today's balance, so the history is what was saved.
+
+`npm test` and `npm run typecheck` check the code.
 People pages keep what Ships publishes for each person (GitHub name, display name and their ships). Slack ids, emails
 and transaction memos are not stored.
 

@@ -25,3 +25,14 @@ test("money flows from sources through programs to spending", () => {
   ]);
   assert.equal(new Set(nodes.map((n) => n.name)).size, nodes.length);
 });
+
+test("money that is both a source and a cost does not loop the chart", () => {
+  const { links } = followTheMoney([
+    { program: "Boba", side: "in", name: "Bank transactions", cents: 500 },
+    { program: "Boba", side: "out", name: "Bank transactions", cents: 200 },
+  ]);
+  assert.deepEqual(
+    links.map((l) => `${l.source} > ${l.target}`),
+    ["Bank transactions > Boba", "Boba > Bank transactions (out)", "Boba > Still in HCB"],
+  );
+});

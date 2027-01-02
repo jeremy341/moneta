@@ -1,0 +1,22 @@
+name: moneta
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: moneta
+      POSTGRES_PASSWORD: moneta
+      POSTGRES_DB: moneta
+    # Local only. Do not expose the database on a server.
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U moneta -d moneta"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:

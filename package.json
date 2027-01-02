@@ -1,0 +1,22 @@
+{
+  "name": "moneta",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "engines": { "node": ">=22.23.4" },
+  "scripts": {
+    "db:up": "docker compose up -d --wait",
+    "db:push": "npm run push -w @moneta/db",
+    "db:seed": "npm run seed -w @moneta/db",
+    "dev": "npm run dev -w @moneta/web",
+    "api": "npm run dev -w @moneta/api",
+    "collect": "npm run collect -w @moneta/collectors",
+    "build": "npm run build -w @moneta/web",
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck -w @moneta/web"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.23.18",
+    "typescript": "~6.0.3"
+  }
+}

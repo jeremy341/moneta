@@ -4,17 +4,12 @@
 // Shipper totals come from the API's own counts. For overlaps, retention and first-time shippers,
 // which the API does not offer, people are told apart by Slack id or else GitHub username, in
 // memory only. That finds fewer people than the API does, so those figures are approximate.
-import { createInterface } from "node:readline";
-import { Readable } from "node:stream";
-import { createGunzip } from "node:zlib";
-import { db, repoKey, schema } from "@moneta/db";
+import { db, getMeta, repoKey, schema } from "@moneta/db";
 import { and, eq, isNotNull } from "drizzle-orm";
-import { getJson, request } from "./http.ts";
 import { buildPeople, type Slim } from "./people.ts";
+import { allShips, checkSize, shipsJson } from "./ships-api.ts";
 import { insertAll, saveMeta } from "./util.ts";
 
-const API = "https://ships.hackclub.com/api/v2";
-const GAP = 1100;
 /** Overlaps and flows smaller than this are dropped, so no total points at a few people. */
 const MIN_GROUP = 5;
 
@@ -155,13 +150,13 @@ async function addStardance(records: Ship[]) {
 }
 
 export async function importShips() {
-  const list = await getJson<{
+  const list = await shipsJson<{
     data: { id: string; name: string; shippers: number; first_approved_at: string | null; last_approved_at: string | null }[];
-  }>(`${API}/programs`, GAP);
+  }>("/programs");
   const names = new Map(list.data.map((p) => [p.id, p]));
-  const official = await getJson<{
+  const official = await shipsJson<{
     data: { totals: { shippers: number }; countries: { code: string | null; shippers: number }[] };
-  }>(`${API}/stats`, GAP);
+  }>("/stats");
   const countryShippers = new Map(official.data.countries.map((c) => [c.code ?? "??", c.shippers]));
 
   // A number stands in for each person while we count. The mapping is gone when the run ends.
@@ -203,14 +198,8 @@ export async function importShips() {
   /** Every ship, kept small, for the people pages. */
   const slim: Slim[] = [];
 
-  // Held in memory, never on disk. Reading it whole means a dropped connection starts over cleanly.
-  const packed = await request(`${API}/exports/ships.ndjson.gz`, GAP, async (r) => Buffer.from(await r.arrayBuffer()));
-  const lines = createInterface({ input: Readable.from([packed]).pipe(createGunzip()), crlfDelay: Infinity });
-
-  const records: Ship[] = [];
-  for await (const line of lines) {
-    if (line) records.push(JSON.parse(line) as Ship);
-  }
+  const { records, from } = await allShips<Ship>();
+  checkSize(records.length, (await getMeta<{ rows: number }>("source:ships"))?.rows);
   // Before anything is added up, so every total agrees.
   const raised = await addStardance(records);
 
@@ -402,9 +391,8 @@ export async function importShips() {
   // The API counts shippers per program and month properly, so take those from it.
   let read = 0;
   for (const id of program.keys()) {
-    const series = await getJson<{ data: { period: string; shippers: number }[] }>(
-      `${API}/stats/timeseries?interval=month&program=${encodeURIComponent(id)}`,
-      GAP,
+    const series = await shipsJson<{ data: { period: string; shippers: number }[] }>(
+      `/stats/timeseries?interval=month&program=${encodeURIComponent(id)}`,
     );
     for (const row of series.data) monthOf(detailFor(id), row.period.slice(0, 10)).shippers = row.shippers;
     if (++read % 100 === 0) console.log(`  ships: ${read}/${program.size} program timelines`);
@@ -570,7 +558,7 @@ export async function importShips() {
     await saveMeta(tx, "shipperCoverage", { named, ships: all.ships });
     await saveMeta(tx, "cohorts", cohortRows);
     await saveMeta(tx, "topicsByMonth", Object.fromEntries([...monthTopics].map(([m, row]) => [m, Object.fromEntries(row)])));
-    await saveMeta(tx, "source:ships", { url: `${API}/exports/ships.ndjson.gz`, rows: all.ships, raisedFromStardance: raised });
+    await saveMeta(tx, "source:ships", { url: from, rows: all.ships, raisedFromStardance: raised });
   });
 
   return `${all.ships} ships, ${program.size} programs, ${countryTotal.size} countries, author recorded on ${named}, ${raised} raised from Stardance`;

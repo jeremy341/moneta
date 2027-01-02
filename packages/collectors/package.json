@@ -1,0 +1,11 @@
+{
+  "name": "@moneta/collectors",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "collect": "tsx --env-file-if-exists=../../.env src/index.ts"
+  },
+  "dependencies": {
+    "@moneta/db": "*"
+  }
+}

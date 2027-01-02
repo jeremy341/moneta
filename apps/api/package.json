@@ -1,0 +1,13 @@
+{
+  "name": "@moneta/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.2.0",
+    "@moneta/db": "*",
+    "hono": "^5.0.8"
+  }
+}

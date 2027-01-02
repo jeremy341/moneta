@@ -166,6 +166,8 @@ export const transactions = pgTable(
     matchMethod: text("match_method"),
     receipts: integer("receipts"),
     receiptMissing: boolean("receipt_missing"),
+    /** HCB's id of the transfer this line is one side of. */
+    transferId: text("transfer_id"),
   },
   (t) => [index("transactions_program_idx").on(t.programId), index("transactions_org_idx").on(t.orgId)],
 );
@@ -274,6 +276,22 @@ export const orgTransfers = pgTable(
     lines: integer("lines").notNull(),
   },
   (t) => [primaryKey({ columns: [t.programId, t.month, t.direction, t.other] })],
+);
+
+/**
+ * Transfers into program organizations and the shared funds, as HCB lists them. A side is null when
+ * HCB does not show it. Only ids, dates and amounts: never a memo or a name.
+ */
+export const hcbTransfers = pgTable(
+  "hcb_transfers",
+  {
+    id: text("id").primaryKey(),
+    fromOrg: text("from_org"),
+    toOrg: text("to_org"),
+    date: date("date").notNull(),
+    cents: cents("cents").notNull(),
+  },
+  (t) => [index("hcb_transfers_to_idx").on(t.toOrg)],
 );
 
 /** How many shippers two programs share. Small overlaps are not stored. */

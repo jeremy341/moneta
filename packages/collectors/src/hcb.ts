@@ -1,7 +1,8 @@
 // HCB: the ledger of each program's organization. Memos and users are never stored.
 import { db, schema } from "@moneta/db";
-import { like } from "drizzle-orm";
+import { and, eq, isNull, like, lt, notInArray, or, sql } from "drizzle-orm";
 import { request } from "./http.ts";
+import { moved, moves, type HcbTransfer } from "./transfers.ts";
 import { insertAll, normalise, saveMeta } from "./util.ts";
 
 const API = "https://hcb.hackclub.com/api/v3";
@@ -20,15 +21,6 @@ interface Org {
   donation_link?: string | null;
 }
 
-interface Transfer {
-  id: string;
-  amount_cents: number;
-  date: string;
-  status?: string;
-  organization?: { id: string } | null;
-  source_organization?: { id: string } | null;
-}
-
 interface Txn {
   id: string;
   amount_cents: number;
@@ -36,6 +28,7 @@ interface Txn {
   type: string;
   pending?: boolean;
   receipts?: { count?: number; missing?: boolean };
+  transfer?: { id: string } | null;
 }
 
 // A line added while we page through pushes one from the last page onto the next, so rows are kept by id.
@@ -52,8 +45,19 @@ async function pages<T extends { id: string }>(path: string): Promise<T[]> {
   }
 }
 
+const transfersOf = async (orgId: string) => (await pages<HcbTransfer>(`/organizations/${orgId}/transfers`)).filter(moved);
+
 /** "YSWS - Boba Drops" or "ysws-boba-drops" becomes "bobadrops". */
 const bare = (text: string) => normalise(text.replace(/ysws/gi, " "));
+
+type StoredTransfer = typeof schema.hcbTransfers.$inferInsert;
+const stored = (toOrg: string, t: HcbTransfer): StoredTransfer => ({
+  id: t.id,
+  fromOrg: t.source_organization?.id ?? null,
+  toOrg,
+  date: t.date.slice(0, 10),
+  cents: Math.abs(t.amount_cents),
+});
 
 export async function importHcb() {
   const orgs = await pages<Org>("/organizations");
@@ -76,60 +80,75 @@ export async function importHcb() {
     const id = byName.get(normalise(org.name));
     if (id !== undefined && !matches.has(id)) matches.set(id, org);
   }
+  // Nothing matched means something is wrong at one end, so what we have stays.
+  if (matches.size === 0) throw new Error(`none of ${orgs.length} organizations matched a program`);
 
-  const ledgers: { programId: number; org: Org; txns: Txn[]; transfers: Transfer[] }[] = [];
+  const ledgers: { programId: number; org: Org; txns: Txn[]; received: HcbTransfer[] }[] = [];
+  let failed = 0;
   for (const [programId, org] of matches) {
-    const txns = (await pages<Txn>(`/organizations/${org.id}/transactions`)).filter((t) => !t.pending);
-    const moved = txns.some((t) => t.type === "transfer");
-    // One organization's transfer list failing should not throw away the whole run.
-    const transfers = moved
-      ? await pages<Transfer>(`/organizations/${org.id}/transfers`).catch((error) => {
-          console.error(`  hcb: no transfer list for ${org.slug}: ${String(error)}`);
-          return [];
-        })
-      : [];
-    ledgers.push({ programId, org, txns, transfers });
-    if (ledgers.length % 40 === 0) console.log(`  hcb: ${ledgers.length}/${matches.size} organizations`);
+    try {
+      const txns = await pages<Txn>(`/organizations/${org.id}/transactions`);
+      // Only an organization with transfers on its ledger has a transfer list worth reading.
+      const received = txns.some((t) => t.type === "transfer") ? await transfersOf(org.id) : [];
+      ledgers.push({ programId, org, txns, received });
+    } catch (error) {
+      // One organization failing should not throw away the whole run. Its old rows stay.
+      failed += 1;
+      console.error(`  hcb: could not read ${org.slug}: ${String(error)}`);
+    }
+    const done = ledgers.length + failed;
+    if (done % 40 === 0) console.log(`  hcb: ${done}/${matches.size} organizations`);
   }
+  if (ledgers.length === 0) throw new Error("no organization could be read");
 
-  // Who is on the other side of a transfer. Only programs and funds that several programs deal
-  // with are named, so a budget kept for one person is never shown.
-  const programName = new Map(programs.map((p) => [p.id, p.name]));
-  const programByOrg = new Map([...matches].map(([programId, org]) => [org.id, programId]));
+  // Where money sent out went is only on the receiver's list. Programs are read already; the Hack
+  // Club funds that several of them deal with are read when something is still unaccounted for.
+  const programOrgs = new Set([...matches.values()].map((org) => org.id));
+  const arrived = new Map(ledgers.flatMap(({ org, received }) => received.map((t) => [t.id, stored(org.id, t)] as const)));
+  const sentElsewhere = ledgers.flatMap(({ org, txns }) =>
+    txns.flatMap((t) =>
+      !t.pending && t.type === "transfer" && t.amount_cents < 0 && t.transfer && !arrived.has(t.transfer.id)
+        ? [{ id: t.transfer.id, fromOrg: org.id, toOrg: null, date: t.date, cents: -t.amount_cents }]
+        : [],
+    ),
+  );
   const orgById = new Map(orgs.map((o) => [o.id, o]));
-  const sides = (own: string, t: Transfer) => {
-    const from = t.source_organization?.id;
-    const to = t.organization?.id;
-    // Moves inside one organization, such as setting money aside for a card grant, are not transfers.
-    if (from === to || t.status === "rejected") return null;
-    if (to === own) return { direction: "in" as const, other: from };
-    if (from === own) return { direction: "out" as const, other: to };
-    return null;
+  /** A fund several programs deal with, so naming it says nothing about one person. */
+  const shared = (id: string, dealings: Map<string, Set<string>>) => {
+    const org = orgById.get(id);
+    return org?.category === "hack_club_hq" && (dealings.get(id)?.size ?? 0) >= 3 && !/budget|stipend|fellow|personal/i.test(org.name);
   };
-  const dealsWith = new Map<string, Set<string>>();
-  for (const { org, transfers } of ledgers) {
-    for (const t of transfers) {
-      const other = sides(org.id, t)?.other;
-      if (other) (dealsWith.get(other) ?? dealsWith.set(other, new Set()).get(other)!).add(org.id);
+  const funded = new Map<string, Set<string>>();
+  for (const t of arrived.values()) {
+    if (t.fromOrg && programOrgs.has(t.toOrg!)) (funded.get(t.fromOrg) ?? funded.set(t.fromOrg, new Set()).get(t.fromOrg)!).add(t.toOrg!);
+  }
+  const fundTransfers: StoredTransfer[] = [];
+  if (sentElsewhere.length) {
+    for (const id of funded.keys()) {
+      if (programOrgs.has(id) || !shared(id, funded)) continue;
+      try {
+        const received = await transfersOf(id);
+        // Only what a program sent is kept.
+        fundTransfers.push(...received.filter((t) => programOrgs.has(t.source_organization?.id ?? "")).map((t) => stored(id, t)));
+      } catch (error) {
+        console.error(`  hcb: no transfer list for ${orgById.get(id)?.slug}: ${String(error)}`);
+      }
     }
   }
-  const nameOf = (id: string | undefined) => {
-    const programId = id ? programByOrg.get(id) : undefined;
-    if (programId !== undefined) return { other: programName.get(programId)!, otherProgramId: programId };
-    const org = id ? orgById.get(id) : undefined;
-    const shared =
-      org?.category === "hack_club_hq" && (dealsWith.get(org.id)?.size ?? 0) >= 3 && !/budget|stipend|fellow|personal/i.test(org.name);
-    return { other: shared ? org.name : "Other organizations", otherProgramId: null };
-  };
+
+  const programName = new Map(programs.map((p) => [p.id, p.name]));
+  const programByOrg = new Map([...matches].map(([programId, org]) => [org.id, programId]));
 
   let lines = 0;
   await db().transaction(async (tx) => {
-    await tx.delete(schema.orgTransfers);
-    await tx.delete(schema.transactions);
-    await tx.delete(schema.hcbOrgs);
+    const t = schema.hcbTransfers;
+    // Organizations no longer matched go, with their lines.
+    await tx.delete(schema.hcbOrgs).where(notInArray(schema.hcbOrgs.id, [...programOrgs]));
     await tx.delete(schema.sources).where(like(schema.sources.url, `${API}%`));
-    const seen = new Set<string>();
-    for (const { programId, org, txns, transfers } of ledgers) {
+    for (const { programId, org, txns, received } of ledgers) {
+      // What was stored about this organization is replaced by what was just read.
+      await tx.delete(schema.hcbOrgs).where(eq(schema.hcbOrgs.id, org.id));
+      await tx.delete(t).where(or(eq(t.toOrg, org.id), and(eq(t.fromOrg, org.id), isNull(t.toOrg))));
       await tx.insert(schema.hcbOrgs).values({
         id: org.id,
         slug: org.slug,
@@ -148,39 +167,72 @@ export async function importHcb() {
         },
       });
       const rows = txns
-        .filter((t) => !seen.has(t.id))
-        .map((t) => {
-          seen.add(t.id);
-          return {
-            id: t.id,
-            orgId: org.id,
-            date: t.date,
-            amountCents: t.amount_cents,
-            type: t.type,
-            programId,
-            matchMethod: "org name",
-            receipts: t.receipts?.count ?? null,
-            receiptMissing: t.receipts?.missing ?? null,
-          };
-        });
-      lines += rows.length;
-      await insertAll(rows, (batch) => tx.insert(schema.transactions).values(batch));
-
-      const moved = new Map<string, typeof schema.orgTransfers.$inferInsert>();
-      for (const t of transfers) {
-        const side = sides(org.id, t);
-        if (!side) continue;
-        const month = `${t.date.slice(0, 7)}-01`;
-        const { other, otherProgramId } = nameOf(side.other);
-        const key = `${month}|${side.direction}|${other}`;
-        const row = moved.get(key) ?? { programId, month, direction: side.direction, other, otherProgramId, cents: 0, lines: 0 };
-        row.cents += Math.abs(t.amount_cents);
-        row.lines += 1;
-        moved.set(key, row);
-      }
-      await insertAll([...moved.values()], (batch) => tx.insert(schema.orgTransfers).values(batch));
+        .filter((row) => !row.pending)
+        .map((row) => ({
+          id: row.id,
+          orgId: org.id,
+          date: row.date,
+          amountCents: row.amount_cents,
+          type: row.type,
+          transferId: row.transfer?.id ?? null,
+          programId,
+          matchMethod: "org name",
+          receipts: row.receipts?.count ?? null,
+          receiptMissing: row.receipts?.missing ?? null,
+        }));
+      await insertAll(rows, (batch) => tx.insert(schema.transactions).values(batch).onConflictDoNothing());
     }
-    await saveMeta(tx, "source:hcb", { url: `${API}/organizations`, rows: lines, organizations: ledgers.length, seen: orgs.length });
+    await insertAll([...arrived.values(), ...fundTransfers], (batch) =>
+      tx
+        .insert(t)
+        .values(batch)
+        .onConflictDoUpdate({
+          target: t.id,
+          set: { fromOrg: sql`excluded.from_org`, toOrg: sql`excluded.to_org`, date: sql`excluded.date`, cents: sql`excluded.cents` },
+        }),
+    );
+    // Sent money whose receiver is not known is noted too, so the funds are not read again for it.
+    await insertAll(sentElsewhere, (batch) => tx.insert(t).values(batch).onConflictDoNothing());
+
+    // Money moved between organizations, worked out again from everything stored.
+    const everything = new Map((await tx.select().from(t)).map((row) => [row.id, row]));
+    const sent = await tx
+      .select({
+        orgId: schema.transactions.orgId,
+        date: schema.transactions.date,
+        amountCents: schema.transactions.amountCents,
+        transferId: schema.transactions.transferId,
+      })
+      .from(schema.transactions)
+      .where(and(eq(schema.transactions.type, "transfer"), lt(schema.transactions.amountCents, 0)));
+    const between = moves(programOrgs, everything, sent);
+
+    // Who is on the other side. Only programs and funds that several programs deal with are named,
+    // so a budget kept for one person is never shown.
+    const dealings = new Map<string, Set<string>>();
+    for (const m of between) {
+      if (m.other) (dealings.get(m.other) ?? dealings.set(m.other, new Set()).get(m.other)!).add(m.orgId);
+    }
+    const nameOf = (id: string | null) => {
+      const programId = id ? programByOrg.get(id) : undefined;
+      if (programId !== undefined) return { other: programName.get(programId)!, otherProgramId: programId };
+      return { other: id && shared(id, dealings) ? orgById.get(id)!.name : "Other organizations", otherProgramId: null };
+    };
+    const months = new Map<string, typeof schema.orgTransfers.$inferInsert>();
+    for (const m of between) {
+      const programId = programByOrg.get(m.orgId)!;
+      const { other, otherProgramId } = nameOf(m.other);
+      const key = `${programId}|${m.month}|${m.direction}|${other}`;
+      const row = months.get(key) ?? { programId, month: m.month, direction: m.direction, other, otherProgramId, cents: 0, lines: 0 };
+      row.cents += m.cents;
+      row.lines += 1;
+      months.set(key, row);
+    }
+    await tx.delete(schema.orgTransfers);
+    await insertAll([...months.values()], (batch) => tx.insert(schema.orgTransfers).values(batch));
+
+    lines = await tx.$count(schema.transactions);
+    await saveMeta(tx, "source:hcb", { url: `${API}/organizations`, rows: lines, organizations: matches.size, seen: orgs.length });
   });
-  return `${ledgers.length} organizations, ${lines} transactions (${orgs.length} organizations read)`;
+  return `${ledgers.length} organizations, ${lines} transactions (${orgs.length} organizations read)${failed ? `, ${failed} could not be read` : ""}`;
 }

@@ -211,7 +211,10 @@ export async function importHcb() {
         }));
       await insertAll(rows, (batch) => tx.insert(schema.transactions).values(batch).onConflictDoNothing());
     }
-    await insertAll([...arrived.values(), ...fundTransfers], (batch) =>
+    // Money set aside inside one organization is already told by its ledger lines, so only money
+    // that moved between two is kept. Most transfers on HCB are the first kind.
+    const across = [...arrived.values(), ...fundTransfers].filter((row) => row.fromOrg !== row.toOrg);
+    await insertAll(across, (batch) =>
       tx
         .insert(t)
         .values(batch)

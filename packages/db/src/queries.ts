@@ -11,7 +11,6 @@ export function listPrograms() {
       name: programs.name,
       status: programs.status,
       category: programs.category,
-      sample: programs.sample,
       ships: sql<number | null>`sum(${activityDaily.ships})`.mapWith(Number),
       hours: sql<number | null>`sum(${activityDaily.hours})`.mapWith(Number),
     })
@@ -58,12 +57,11 @@ export async function getProgram(slug: string) {
 
   // A value stays null when its inputs are missing. Nothing is filled in.
   const hours = activity && activity.days > 0 ? activity.hours : null;
-  const from = (name: string) => (program.sample ? "sample data" : name);
 
   const budget: MoneyValue | null =
     hours === null
       ? null
-      : { cents: budgetCents(hours), label: "estimate", asOf: activity!.asOf, source: from("Ships hours × $8.50") };
+      : { cents: budgetCents(hours), label: "estimate", asOf: activity!.asOf, source: "Ships hours Ã— $8.50" };
 
   const payout: MoneyValue | null =
     hours === null || !rate
@@ -72,22 +70,22 @@ export async function getProgram(slug: string) {
           cents: payoutCents(hours, rate.centsPerHour),
           label: "estimate",
           asOf: activity!.asOf,
-          source: from("Ships hours × advertised rate"),
+          source: "Ships hours Ã— advertised rate",
         };
 
   const remainder: MoneyValue | null =
     budget && payout
-      ? { cents: budget.cents - payout.cents, label: "estimate", asOf: budget.asOf, source: from("budget − payout") }
+      ? { cents: budget.cents - payout.cents, label: "estimate", asOf: budget.asOf, source: "budget âˆ’ payout" }
       : null;
 
   const advertisedRate: MoneyValue | null = rate
-    ? { cents: rate.centsPerHour, label: "published", asOf: rate.validFrom, source: from(rate.url) }
+    ? { cents: rate.centsPerHour, label: "published", asOf: rate.validFrom, source: rate.url }
     : null;
 
   const actualSpend: MoneyValue | null =
     spend?.cents == null
       ? null
-      : { cents: Number(spend.cents), label: "actual", asOf: spend.asOf, source: from("HCB") };
+      : { cents: Number(spend.cents), label: "actual", asOf: spend.asOf, source: "HCB organization matched by name" };
 
   return {
     ...program,

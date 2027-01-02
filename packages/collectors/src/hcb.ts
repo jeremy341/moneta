@@ -235,6 +235,20 @@ export async function importHcb() {
     await tx.delete(schema.orgTransfers);
     await insertAll([...months.values()], (batch) => tx.insert(schema.orgTransfers).values(batch));
 
+    // Today's balances. Reading twice in a day keeps the later one.
+    const today = new Date().toISOString().slice(0, 10);
+    const balances = [...programOrgs].flatMap((id) => {
+      const balanceCents = orgById.get(id)!.balances?.balance_cents;
+      return balanceCents === undefined ? [] : [{ orgId: id, date: today, balanceCents }];
+    });
+    const b = schema.hcbBalances;
+    await insertAll(balances, (batch) =>
+      tx
+        .insert(b)
+        .values(batch)
+        .onConflictDoUpdate({ target: [b.orgId, b.date], set: { balanceCents: sql`excluded.balance_cents` } }),
+    );
+
     lines = await tx.$count(schema.transactions);
     await saveMeta(tx, "source:hcb", { url: `${API}/organizations`, rows: lines, organizations: matches.size, seen: orgs.length });
   });

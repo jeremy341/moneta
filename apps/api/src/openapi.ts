@@ -174,7 +174,7 @@ Only what Ships publishes about a person is here. No emails, Slack ids or transa
     ),
     "/programs/{slug}": get("Programs", "One program", "Totals, money, hours per ship and code hosts.", [slug], answer(ref("Program"))),
     "/programs/{slug}/activity": get("Programs", "A program over time", "Ships and hours per month, countries, and money in and out. Countries with under 5 ships are one row, `ZZ`.", [slug], answer(any)),
-    "/programs/{slug}/money": get("Programs", "A program's money", "Its HCB organization by month, by kind, transfers to and from other programs, and fines.", [slug], answer(any)),
+    "/programs/{slug}/money": get("Programs", "A program's money", "Its HCB organization by month, by kind, transfers to and from other programs, fines, and its balance on each day it was read.", [slug], answer(any)),
     "/programs/{slug}/flow": get("Programs", "Where its shippers came from and went", "Programs that share the most shippers, and the steps before and after.", [slug], answer(any)),
     "/compare": get("Programs", "Compare programs", "Summaries and ships per month, side by side.", [{ ...query("programs", "2 to 6 programs, separated by commas.", str, "fallout,macondo"), required: true }], answer(list(ref("Program")))),
     "/people": get(

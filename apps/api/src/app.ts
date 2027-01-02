@@ -23,6 +23,7 @@ import {
   peopleBoard,
   personBySlug,
   programCountryRows,
+  programBalances,
   programEvents,
   programFlowRows,
   programOrg,
@@ -514,12 +515,13 @@ app.get("/programs/:slug/activity", async (c) => {
 app.get("/programs/:slug/money", async (c) => {
   const row = await found(c);
   if (!row) return missing(c, "program");
-  const [months, types, transfers, fineMonths, org] = await Promise.all([
+  const [months, types, transfers, fineMonths, org, balances] = await Promise.all([
     monthlyMoney(row.id),
     moneyByType(row.id),
     programTransfers(row.id),
     monthlyFines(row.id),
     programOrg(row.id),
+    programBalances(row.id),
   ]);
   return c.json({
     data: {
@@ -530,6 +532,7 @@ app.get("/programs/:slug/money", async (c) => {
       by_type: types.map((t) => ({ type: t.type, in_cents: t.in, out_cents: t.out, lines: t.lines })),
       transfers: transfers.map((t) => ({ month: t.month, direction: t.direction, other: t.other, other_program: t.otherSlug, cents: t.cents, lines: t.lines })),
       fines: fineMonths.map((f) => ({ month: f.month, charged_cents: f.charged, returned_cents: f.returned })),
+      balances: balances.map((b) => ({ date: b.date, balance_cents: b.balanceCents })),
     },
   });
 });

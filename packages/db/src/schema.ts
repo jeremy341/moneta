@@ -294,6 +294,20 @@ export const hcbTransfers = pgTable(
   (t) => [index("hcb_transfers_to_idx").on(t.toOrg)],
 );
 
+/**
+ * Each organization's balance on each day it was read. HCB only gives today's, so this history
+ * starts with the first import and can't be rebuilt. Not tied to hcb_orgs, so it outlives a re-read.
+ */
+export const hcbBalances = pgTable(
+  "hcb_balances",
+  {
+    orgId: text("org_id").notNull(),
+    date: date("date").notNull(),
+    balanceCents: cents("balance_cents").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.date] })],
+);
+
 /** How many shippers two programs share. Small overlaps are not stored. */
 export const programOverlap = pgTable(
   "program_overlap",

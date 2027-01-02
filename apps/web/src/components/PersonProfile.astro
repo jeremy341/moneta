@@ -1,0 +1,415 @@
+---
+// One person: who they are, where they rank, when and what they ship, and every ship.
+import type { PersonPage } from "@moneta/db";
+import { monthName, monthRange } from "../lib/dates";
+import { decimal, num } from "../lib/format";
+import { countryName } from "../lib/geo";
+import { heat, SERIES } from "../lib/palette";
+import { cumulative } from "../lib/program";
+import BarList from "./BarList.astro";
+import Lines from "./charts-ssr/Lines.astro";
+import Identicon from "./Identicon.astro";
+import Section from "./Section.astro";
+
+interface Props {
+  page: PersonPage;
+}
+const { person, place, typicalHours, countryPlace, byProgram, ships, projects, byMonth } = Astro.props.page;
+
+const name = person.displayName ?? person.handle;
+const home = person.country && person.country !== "??" ? person.country : null;
+/** The board, narrowed to this person so their row and rank are in sight. */
+const onBoard = (filter: Record<string, string> = {}) => `/people?${new URLSearchParams({ ...filter, q: person.handle })}`;
+const hoursText = (h: number) => (h < 10 ? decimal(h) : num(h));
+const web = (url: string | null) => (url && /^https?:\/\//i.test(url) ? url : null);
+const plural = (n: number, one: string) => `${num(n)} ${n === 1 ? one : `${one}s`}`;
+
+// Standing.
+const top = (rank: number, of: number) => {
+  const share = Math.max(1, Math.ceil((rank / of) * 100));
+  return share <= 50 ? `Top ${share}% of ${num(of)} people` : `of ${num(of)} people`;
+};
+// The highest rank they hold, and among equal ranks the one with the most people in it.
+const best = byProgram.filter((p) => p.place).sort((a, b) => a.place!.rank - b.place!.rank || b.place!.of - a.place!.of)[0];
+const standing = [
+  ...(place ? [{ title: "By approved hours", rank: place.rank, note: top(place.rank, place.of), href: onBoard() }] : []),
+  ...(countryPlace
+    ? [
+        {
+          title: `Among people from ${countryName(countryPlace.code)}`,
+          rank: countryPlace.rank,
+          note: top(countryPlace.rank, countryPlace.of),
+          href: onBoard({ country: countryPlace.code.toLowerCase() }),
+        },
+      ]
+    : []),
+  ...(best?.place
+    ? [{ title: `Best program: ${best.name}`, rank: best.place.rank, note: top(best.place.rank, best.place.of), href: onBoard({ program: best.slug }) }]
+    : []),
+];
+
+// When: one square per month.
+const months = monthRange(byMonth.map((m) => m.month));
+const inMonth = new Map(byMonth.map((m) => [m.month, m]));
+const peak = Math.max(0, ...byMonth.map((m) => m.hours));
+const years = [...new Set(months.map((m) => m.slice(0, 4)))].reverse();
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const busiest = [...byMonth].sort((a, b) => b.hours - a.hours)[0];
+const running = cumulative(months.map((m) => inMonth.get(m)?.hours ?? 0));
+
+// What: kinds of project, and where the demos are.
+const tally = (names: string[]) => [...names.reduce((map, n) => map.set(n, (map.get(n) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1]);
+const topics = tally(ships.flatMap((s) => s.topics.filter((t) => t !== "Something else")));
+const untold = ships.filter((s) => s.topics.every((t) => t === "Something else")).length;
+const HOSTS: [RegExp, string][] = [
+  [/(^|\.)itch\.io$/, "itch.io"],
+  [/(^|\.)github\.io$/, "GitHub Pages"],
+  [/(^|\.)github\.com$/, "GitHub"],
+  [/(^|\.)vercel\.app$/, "Vercel"],
+  [/(^|\.)netlify\.app$/, "Netlify"],
+  [/(^|\.)(youtube\.com|youtu\.be)$/, "YouTube video"],
+  [/(^|\.)(hackclub\.com|hc-cdn\.[a-z]+)$/, "Hack Club"],
+];
+const hostOf = (url: string) => {
+  try {
+    const host = new URL(url).hostname;
+    return HOSTS.find(([pattern]) => pattern.test(host))?.[1] ?? "Their own or another site";
+  } catch {
+    return "Their own or another site";
+  }
+};
+const hosts = tally(ships.flatMap((s) => (web(s.demoUrl) ? [hostOf(s.demoUrl!)] : [])));
+const share = (list: [string, number][], color: string) => list.slice(0, 8).map(([n, v]) => ({ name: n, value: v, text: num(v), color }));
+
+// Standouts: the longest, the most starred and the newest, each project once.
+const longest = [...ships].sort((a, b) => b.hours - a.hours)[0];
+const starred = [...ships].filter((s) => s.stars > 0).sort((a, b) => b.stars - a.stars)[0];
+const newest = ships.find((s) => s.approvedAt);
+const standouts = [
+  ["Most hours", longest],
+  ["Most GitHub stars", starred],
+  ["Newest", newest],
+].filter((entry, i, all): entry is [string, (typeof ships)[number]] => {
+  const ship = entry[1] as (typeof ships)[number] | undefined;
+  return Boolean(ship) && all.findIndex((other) => (other[1] as (typeof ships)[number] | undefined)?.shipId === ship!.shipId) === i;
+});
+
+const mostHours = Math.max(1, ...byProgram.map((p) => p.hours));
+const middle = [...ships].map((s) => s.hours).sort((a, b) => a - b)[Math.floor(ships.length / 2)] ?? 0;
+
+const SORTS = [
+  ["newest", "Newest"],
+  ["hours", "Most hours"],
+  ["stars", "Most stars"],
+] as const;
+const sort = SORTS.find(([id]) => id === Astro.url.searchParams.get("sort"))?.[0] ?? "newest";
+const listed = sort === "newest" ? projects : [...projects].sort((a, b) => b[sort] - a[sort]);
+---
+
+<p class="text-xs text-muted-foreground"><a class="hover:text-foreground" href="/people">← All people</a></p>
+
+<header class="mt-3">
+  <div class="flex flex-wrap items-center gap-x-5 gap-y-4">
+    <Identicon seed={person.slug} />
+    <div class="min-w-0 flex-1">
+      <h1 class="text-3xl font-semibold tracking-tight break-words">{name}</h1>
+      <p class="break-words text-muted-foreground">
+        @{person.handle}
+        {home && (
+          <>
+            {" from "}
+            <a class="underline-offset-4 hover:text-foreground hover:underline" href={`/countries/${home.toLowerCase()}`}>
+              {countryName(home)}
+            </a>
+          </>
+        )}
+      </p>
+      {person.firstApproved && person.lastApproved && (
+        <p class="text-xs text-muted-foreground">
+          First ship {monthName(person.firstApproved)}, latest {monthName(person.lastApproved)}.
+          {person.otherHandles.length > 0 && ` Also recorded as ${person.otherHandles.map((h) => `@${h}`).join(", ")}.`}
+        </p>
+      )}
+    </div>
+    <a
+      class="rounded-lg border border-input px-4 py-2 text-center font-medium hover:bg-accent max-sm:w-full"
+      href={`https://github.com/${encodeURIComponent(person.handle)}`}
+      rel="noreferrer"
+    >
+      GitHub profile
+    </a>
+  </div>
+
+  <dl class="mt-5 grid grid-cols-2 gap-4 border-t pt-4 sm:grid-cols-4">
+    {
+      (
+        [
+          ["Approved hours", hoursText(person.hours), `about ${hoursText(person.hours / Math.max(1, person.ships))} per ship`],
+          ["Ships", num(person.ships), place ? `#${num(place.byShips)} by ships` : ""],
+          ["Programs", num(person.programs), `over ${plural(byMonth.length, "active month")}`],
+          ["GitHub stars", num(person.stars), place && person.stars > 0 ? `#${num(place.byStars)} by stars` : "on their projects"],
+        ] as const
+      ).map(([title, value, note]) => (
+        <div class="min-w-0">
+          <dt class="text-xs text-muted-foreground">{title}</dt>
+          <dd class="text-3xl font-semibold tracking-tight tabular-nums">{value}</dd>
+          <dd class="text-xs text-muted-foreground">{note}</dd>
+        </div>
+      ))
+    }
+  </dl>
+</header>
+
+{
+  standing.length > 0 && (
+    <div class="mt-8 grid gap-x-10 gap-y-4 sm:grid-cols-3">
+      {standing.map((s) => (
+        <a href={s.href} class="min-w-0 border-t pt-3 hover:border-foreground">
+          <span class="block truncate text-xs text-muted-foreground">{s.title}</span>
+          <span class="block text-4xl font-semibold tracking-tight tabular-nums">#{num(s.rank)}</span>
+          <span class="block text-xs text-muted-foreground">{s.note}</span>
+        </a>
+      ))}
+    </div>
+  )
+}
+
+{
+  months.length > 0 && (
+    <div class="grid gap-x-10 lg:grid-cols-2">
+      <Section title="When they shipped" note="One square per month. Brighter means more approved hours.">
+        <div class="grid grid-cols-[2.5rem_repeat(12,minmax(0,1fr))] gap-1 text-[11px] text-muted-foreground">
+          <span />
+          {MONTHS.map((m) => <span class="text-center">{m[0]}</span>)}
+          {years.map((year) => (
+            <>
+              <span class="self-center tabular-nums">{year}</span>
+              {MONTHS.map((label, i) => {
+                const m = inMonth.get(`${year}-${String(i + 1).padStart(2, "0")}-01`);
+                return (
+                  <span
+                    class="aspect-square rounded-[3px] hover:ring-1 hover:ring-foreground"
+                    style={`background:${heat(m?.hours ?? 0, peak)}`}
+                    data-tip={`${label} ${year}\n${m ? `${hoursText(m.hours)} approved hours, ${plural(m.ships, "ship")}` : "Nothing approved"}`}
+                  />
+                );
+              })}
+            </>
+          ))}
+        </div>
+        {busiest && (
+          <p class="mt-3 text-xs text-muted-foreground">
+            Busiest month: {monthName(busiest.month)}, with {hoursText(busiest.hours)} hours. Months are when hours were approved.
+          </p>
+        )}
+      </Section>
+      <Section title="Hours so far" note="Approved hours added up over time">
+        {months.length > 1 ? (
+          <Lines labels={months.map(monthName)} height={170} series={[{ name: "Approved hours", color: SERIES[0], values: running }]} />
+        ) : (
+          <p class="text-muted-foreground">Everything so far was approved in {monthName(months[0]!)}.</p>
+        )}
+      </Section>
+    </div>
+  )
+}
+
+{
+  standouts.length > 0 && (
+    <div class="mt-10 grid gap-x-10 gap-y-6 sm:grid-cols-3">
+      {standouts.map(([title, s]) => (
+        <div class="flex min-w-0 flex-col border-t pt-3">
+          <span class="text-xs text-muted-foreground">{title}</span>
+          <span class="truncate text-lg font-medium" title={s.name}>
+            {s.name}
+          </span>
+          <span class="text-xs text-muted-foreground">
+            <a class="underline-offset-4 hover:text-foreground hover:underline" href={`/programs/${s.programSlug}`}>
+              {s.programName}
+            </a>
+            {`, ${hoursText(s.hours)} h${s.stars > 0 ? `, ${plural(s.stars, "star")}` : ""}${s.approvedAt ? `, ${monthName(s.approvedAt)}` : ""}`}
+            {s.logged && `, ${hoursText(s.logged.hours)} h logged on ${s.logged.site}`}
+          </span>
+          <span class="mt-3 flex gap-2">
+            {web(s.demoUrl) && (
+              <a class="rounded-md bg-foreground px-3 py-1 text-xs font-medium text-background" href={s.demoUrl!} rel="noreferrer nofollow">
+                Open demo
+              </a>
+            )}
+            {web(s.codeUrl) && (
+              <a class="rounded-md border border-input px-3 py-1 text-xs font-medium hover:bg-accent" href={s.codeUrl!} rel="noreferrer nofollow">
+                See code
+              </a>
+            )}
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+<div class="grid gap-x-10 lg:grid-cols-2">
+  <Section
+    title="What they build"
+    note={`Guessed from project names and descriptions, so a project can count twice.${untold > 0 ? ` ${plural(untold, "ship")} did not say enough to tell.` : ""}`}
+  >
+    <BarList rows={share(topics, SERIES[0])} />
+  </Section>
+  <Section title="Where their demos live" note={`Half of their ships are ${hoursText(middle)} hours or more. On all of Ships that middle is ${hoursText(typicalHours)}.`}>
+    <BarList rows={share(hosts, SERIES[2])} />
+  </Section>
+</div>
+
+<Section title="Programs" note="Most hours first. Rank is by approved hours, in programs with 5 or more people.">
+  <table class="w-full tabular-nums">
+    <thead class="text-xs text-muted-foreground">
+      <tr class="border-b">
+        <th class="py-2 text-left font-normal">Program</th>
+        <th class="px-2 py-2 text-right font-normal">Rank</th>
+        <th class="px-2 py-2 text-right font-normal">Hours</th>
+        <th class="py-2 pl-2 text-right font-normal">Ships</th>
+        <th class="py-2 pl-4 text-right font-normal max-md:hidden">First</th>
+        <th class="py-2 pl-4 text-right font-normal max-md:hidden">Last</th>
+      </tr>
+    </thead>
+    <tbody>
+      {
+        byProgram.map((p) => (
+          <tr class="border-b border-border/60">
+            <td class="w-full max-w-0 py-2">
+              <a class="block truncate underline-offset-4 hover:underline" href={`/programs/${p.slug}`}>
+                {p.name}
+              </a>
+              <span class="mt-1 block h-1 rounded-full" style={`width:${Math.max(1, (p.hours / mostHours) * 100)}%;background:${SERIES[0]}`} />
+            </td>
+            <td class="px-2 py-2 text-right whitespace-nowrap">
+              {p.place ? (
+                <a class="underline-offset-4 hover:underline" href={onBoard({ program: p.slug })}>
+                  #{num(p.place.rank)} <span class="text-xs text-muted-foreground">of {num(p.place.of)}</span>
+                </a>
+              ) : (
+                "-"
+              )}
+            </td>
+            <td class="px-2 py-2 text-right">{hoursText(p.hours)}</td>
+            <td class="py-2 pl-2 text-right">{num(p.ships)}</td>
+            <td class="py-2 pl-4 text-right whitespace-nowrap text-muted-foreground max-md:hidden">{p.first ?? "-"}</td>
+            <td class="py-2 pl-4 text-right whitespace-nowrap text-muted-foreground max-md:hidden">{p.last ?? "-"}</td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</Section>
+
+<Section
+  id="ships"
+  title={`All ${plural(projects.length, "project")}`}
+  note={projects.length < ships.length ? `${plural(ships.length, "approval")} in Ships. A project approved more than once is one row, with its hours added up.` : undefined}
+>
+  <nav aria-label="Sort projects" class="mb-2 flex gap-2 text-xs">
+    {
+      SORTS.map(([id, label]) => (
+        <a
+          href={`?sort=${id}#ships`}
+          aria-current={id === sort ? "true" : undefined}
+          class:list={["rounded-full border px-3 py-1", id === sort ? "border-foreground bg-foreground text-background" : "text-muted-foreground hover:text-foreground"]}
+        >
+          {label}
+        </a>
+      ))
+    }
+  </nav>
+  <table class="w-full tabular-nums">
+    <thead class="text-xs text-muted-foreground">
+      <tr class="border-b">
+        <th class="py-2 text-left font-normal">Project</th>
+        <th class="px-2 py-2 text-left font-normal max-md:hidden">Program</th>
+        <th class="px-2 py-2 text-right font-normal">Hours</th>
+        <th class="px-2 py-2 text-right font-normal max-sm:hidden">Approved</th>
+        <th class="py-2 pl-2 text-right font-normal">Stars</th>
+      </tr>
+    </thead>
+    <tbody>
+      {
+        listed.map((s) => (
+          <tr class="border-b border-border/60 align-top">
+            <td class="w-full max-w-0 py-2">
+              <span class="block truncate font-medium">{s.name}</span>
+              <span class="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                <a class="underline-offset-4 hover:text-foreground hover:underline md:hidden" href={`/programs/${s.programSlug}`}>
+                  {s.programName}
+                </a>
+                {web(s.demoUrl) && (
+                  <a class="underline underline-offset-4 hover:text-foreground" href={s.demoUrl!} rel="noreferrer nofollow">
+                    Demo
+                  </a>
+                )}
+                {web(s.codeUrl) && (
+                  <a class="underline underline-offset-4 hover:text-foreground" href={s.codeUrl!} rel="noreferrer nofollow">
+                    Code
+                  </a>
+                )}
+                {s.topics.filter((t) => t !== "Something else").length > 0 && <span>{s.topics.filter((t) => t !== "Something else").join(", ")}</span>}
+                {!s.handleRecorded && <span>GitHub name guessed from the repo</span>}
+              </span>
+            </td>
+            <td class="px-2 py-2 whitespace-nowrap max-md:hidden">
+              <a class="underline-offset-4 hover:underline" href={`/programs/${s.programSlug}`}>
+                {s.programName}
+              </a>
+            </td>
+            <td class="px-2 py-2 text-right">
+              {hoursText(s.hours)}
+              {s.approvals.length > 1 && (
+                <span class="block text-xs whitespace-nowrap text-muted-foreground">{s.approvals.map((h) => hoursText(h)).join(" + ")}</span>
+              )}
+              {s.programShipsId === "stardance" && !s.counted && (
+                <span class="block text-xs whitespace-nowrap text-muted-foreground">may be incomplete</span>
+              )}
+              {s.counted &&
+                (s.counted.url ? (
+                  <a
+                    class="block text-xs whitespace-nowrap text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                    href={s.counted.url}
+                    rel="noreferrer nofollow"
+                  >
+                    {decimal(s.counted.shipsHours)} in Ships
+                  </a>
+                ) : (
+                  <span class="block text-xs whitespace-nowrap text-muted-foreground">{decimal(s.counted.shipsHours)} in Ships</span>
+                ))}
+              {s.logged &&
+                (s.logged.url ? (
+                  <a
+                    class="block text-xs whitespace-nowrap text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                    href={s.logged.url}
+                    rel="noreferrer nofollow"
+                  >
+                    {hoursText(s.logged.hours)} logged
+                  </a>
+                ) : (
+                  <span class="block text-xs whitespace-nowrap text-muted-foreground">{hoursText(s.logged.hours)} logged</span>
+                ))}
+            </td>
+            <td class="px-2 py-2 text-right whitespace-nowrap text-muted-foreground max-sm:hidden">{s.approvedAt ?? "-"}</td>
+            <td class="py-2 pl-2 text-right">{num(s.stars)}</td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</Section>
+
+<p class="mt-6 max-w-2xl text-xs text-muted-foreground">
+  Everything here is from Ships, which keeps one record for each time a project was approved. Hours approved later only count when
+  Ships has a record for them, so a total may be low.
+  {ships.some((s) => s.programShipsId === "stardance") && " This happens often with Stardance, so its hours may be incomplete."}
+  {ships.some((s) => s.counted) &&
+    " Where a row also says what Ships has, its hours are the devlog time in the ships Stardance has approved, at most 10 hours a devlog."}
+  {ships.some((s) => s.logged) &&
+    " Logged hours are all the time the program's own site has for that project, whether approved, waiting or never sent in. Stardance counts at most 10 hours of one devlog, so the rest is left out there. Logged hours include the approved ones, so they are not added to them, and no total or estimate uses them."}
+  {" "}
+  A ship is listed under this person when it was submitted from their linked
+  account or, if Ships has no account for it, under the GitHub name a program recorded.
+</p>

@@ -1,0 +1,192 @@
+---
+// The full board. Everything it shows is in the address, so it works without client JavaScript.
+import { BOARD_SORTS, boardOptions, boardProgram, listCoverage, MIN_GROUP, peopleBoard, type BoardSort } from "@moneta/db";
+import Section from "../../components/Section.astro";
+import Tabs from "../../components/Tabs.astro";
+import Layout from "../../layouts/Layout.astro";
+import { decimal, num, percent } from "../../lib/format";
+import { countryName } from "../../lib/geo";
+
+const params = Astro.url.searchParams;
+const q = (params.get("q") ?? "").replaceAll("\0", "").trim().slice(0, 80);
+const asked = Number(params.get("page"));
+const wantedProgram = (params.get("program") ?? "").trim().slice(0, 120);
+const wantedCountry = (params.get("country") ?? "").trim().slice(0, 40).toUpperCase();
+
+const program = wantedProgram ? await boardProgram({ slug: wantedProgram }) : null;
+const country = /^[A-Z]{2}$/.test(wantedCountry) && wantedCountry !== "ZZ" && countryName(wantedCountry) !== wantedCountry ? wantedCountry : "";
+// An unknown program or country must not quietly turn into everyone.
+const unknown = wantedProgram && !program ? "program" : wantedCountry && !country ? "country" : null;
+
+// Within one program everyone has one program, so there is nothing to sort by.
+const sorts = BOARD_SORTS.filter(([id]) => !program || id !== "programs");
+const sort: BoardSort = sorts.find(([id]) => id === params.get("sort"))?.[0] ?? "hours";
+
+const [board, coverage, options] = await Promise.all([
+  unknown ? null : peopleBoard({ q, programId: program?.id, country: country || undefined, sort, page: asked }),
+  unknown ? null : listCoverage(program?.id, country || undefined),
+  boardOptions(),
+]);
+
+const address = (change: { sort?: BoardSort; page?: number } = {}) => {
+  const next = new URLSearchParams();
+  if (q) next.set("q", q);
+  if (program) next.set("program", program.slug);
+  if (country) next.set("country", country.toLowerCase());
+  const by = change.sort ?? sort;
+  if (by !== "hours") next.set("sort", by);
+  if ((change.page ?? 1) > 1) next.set("page", String(change.page));
+  const text = next.toString();
+  return `/people${text ? `?${text}` : ""}`;
+};
+
+const programs = options.programs.map((p) => ({ value: p.slug, name: p.name }));
+if (program && !programs.some((p) => p.value === program.slug)) programs.push({ value: program.slug, name: program.name });
+const countries = options.countries.map((c) => ({ value: c.code.toLowerCase(), name: countryName(c.code) }));
+if (country && !countries.some((c) => c.value === country.toLowerCase())) countries.push({ value: country.toLowerCase(), name: countryName(country) });
+countries.sort((a, b) => a.name.localeCompare(b.name));
+
+const most = { hours: "Most approved hours", ships: "Most approved ships", programs: "Most programs", stars: "Most GitHub stars" }[sort];
+const where = `${program ? ` in ${program.name}` : ""}${country ? ` from ${countryName(country)}` : ""}`;
+const filtered = Boolean(q || program || country || wantedProgram || wantedCountry);
+
+// A phone has room for hours and one more figure: the one the board is sorted by.
+const second = sort === "hours" ? "ships" : sort;
+const columns = sorts.map(([id, label]) => ({ id, label, phone: id === "hours" || id === second }));
+const field = "h-10 w-full min-w-0 rounded-lg border border-input bg-background px-3 outline-none focus:border-ring";
+---
+
+<Layout title="People · Moneta" noindex>
+  <h1 class="text-3xl font-semibold tracking-tight">People</h1>
+  <p class="mt-2 max-w-2xl text-base text-muted-foreground">
+    See who has shipped the most. Pick a program or a country, or search for a name.
+  </p>
+
+  <form action="/people" class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1.5fr_1.5fr_auto]">
+    <label class="min-w-0">
+      <span class="sr-only">Name or GitHub name</span>
+      <input type="search" name="q" value={q} placeholder="Name or GitHub name" autocomplete="off" class={field} />
+    </label>
+    <label class="min-w-0">
+      <span class="sr-only">Program</span>
+      <select name="program" class={field}>
+        <option value="">All programs</option>
+        {programs.map((p) => <option value={p.value} selected={p.value === program?.slug}>{p.name}</option>)}
+      </select>
+    </label>
+    <label class="min-w-0">
+      <span class="sr-only">Country</span>
+      <select name="country" class={field}>
+        <option value="">All countries</option>
+        {countries.map((c) => <option value={c.value} selected={c.value === country.toLowerCase()}>{c.name}</option>)}
+      </select>
+    </label>
+    {sort !== "hours" && <input type="hidden" name="sort" value={sort} />}
+    <button type="submit" class="h-10 cursor-pointer rounded-lg bg-foreground px-5 font-medium text-background">Show</button>
+  </form>
+
+  {
+    filtered && (
+      <p class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs">
+        <a class="underline underline-offset-4" href="/people">Clear</a>
+        {program && <a class="underline underline-offset-4" href={`/programs/${program.slug}`}>{program.name} program page</a>}
+        {country && <a class="underline underline-offset-4" href={`/countries/${country.toLowerCase()}`}>{countryName(country)} country page</a>}
+      </p>
+    )
+  }
+
+  {
+    !board ? (
+      <Section title={`We don't know that ${unknown}`}>
+        <p class="text-muted-foreground">Pick one from the list above.</p>
+      </Section>
+    ) : (
+      <Section
+        title={`${most}${where}`}
+        note={
+          board.group < MIN_GROUP
+            ? undefined
+            : q
+              ? `${num(board.total)} of ${num(board.group)} people match “${q}”. Their rank stays the same.`
+              : `${num(board.group)} ranked people with approved hours`
+        }
+      >
+        {board.group < MIN_GROUP ? (
+          <p class="text-muted-foreground">
+            {filtered ? `No list here: it needs at least ${MIN_GROUP} people with a recorded GitHub name.` : "No people to show yet."}
+          </p>
+        ) : (
+          <>
+            <Tabs class="mb-3" options={sorts} active={sort} href={(id) => address({ sort: id as BoardSort })} />
+            {board.rows.length === 0 ? (
+              <p class="text-muted-foreground">Nobody here matches that name.</p>
+            ) : (
+              <table class="w-full tabular-nums">
+                <thead class="text-xs text-muted-foreground">
+                  <tr class="border-b">
+                    <th class="w-10 py-2 text-left font-normal">#</th>
+                    <th class="px-2 py-2 text-left font-normal">Person</th>
+                    {columns.map((c) => (
+                      <th
+                        aria-sort={c.id === sort ? "descending" : undefined}
+                        class:list={["px-2 py-2 text-right font-normal", c.id === sort && "text-foreground", !c.phone && "max-sm:hidden"]}
+                      >
+                        {c.label}
+                      </th>
+                    ))}
+                    {!country && <th class="px-2 py-2 text-left font-normal whitespace-nowrap max-lg:hidden">Mostly from</th>}
+                    <th class="py-2 pl-2 text-right font-normal whitespace-nowrap max-md:hidden">Last ship</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {board.rows.map((r) => (
+                    <tr class="border-b border-border/60 hover:bg-white/[0.03]">
+                      <td class="py-2 pr-1 text-muted-foreground">{r.rank}</td>
+                      <td class="w-full max-w-0 px-2 py-2">
+                        <a class="block truncate underline-offset-4 hover:underline" href={`/people/${encodeURIComponent(r.slug)}`}>
+                          {r.displayName ?? r.handle}
+                        </a>
+                        <span class="block truncate text-xs text-muted-foreground">@{r.handle}</span>
+                      </td>
+                      {columns.map((c) => (
+                        <td class:list={["px-2 py-2 text-right", !c.phone && "max-sm:hidden"]}>{c.id === "hours" && r.hours < 10 ? decimal(r.hours) : num(r[c.id])}</td>
+                      ))}
+                      {!country && (
+                        <td class="px-2 py-2 whitespace-nowrap max-lg:hidden">
+                          {r.country && r.country !== "??" ? (
+                            <a class="underline-offset-4 hover:underline" href={`/countries/${r.country.toLowerCase()}`}>
+                              {countryName(r.country)}
+                            </a>
+                          ) : (
+                            "-"
+                          )}
+                        </td>
+                      )}
+                      <td class="py-2 pl-2 text-right whitespace-nowrap text-muted-foreground max-md:hidden">{r.lastApproved ?? "-"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {board.pages > 1 && (
+              <nav class="mt-5 flex items-center justify-between gap-4" aria-label="Pages">
+                {board.page > 1 ? <a class="underline underline-offset-4" href={address({ page: board.page - 1 })}>Previous</a> : <span />}
+                <span class="text-muted-foreground tabular-nums">
+                  Page {board.page} of {board.pages}
+                </span>
+                {board.page < board.pages ? <a class="underline underline-offset-4" href={address({ page: board.page + 1 })}>Next</a> : <span />}
+              </nav>
+            )}
+          </>
+        )}
+      </Section>
+    )
+  }
+
+  <p class="mt-8 max-w-2xl text-xs text-muted-foreground">
+    Hours are what Ships holds for each ship. Hours from shipping a project again don't always reach Ships, so a total may be low. Only
+    ships with a GitHub name the program recorded, or a linked account, count toward a person.
+    {coverage !== null && ` ${program || country ? "In this list" : "Across all programs"} that is ${percent(coverage)} of ships.`}
+    {(program || country) && " The figures above count only the ships in this list's program or country."}
+  </p>
+</Layout>

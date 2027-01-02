@@ -1,0 +1,153 @@
+---
+import { readShipQuery, searchShips, SHIP_SORTS, shipChoices, shipParams, SHIPS_CSV_MAX } from "@moneta/db";
+import Section from "../../components/Section.astro";
+import Layout from "../../layouts/Layout.astro";
+import { decimal, num } from "../../lib/format";
+import { countryName } from "../../lib/geo";
+
+const params = Astro.url.searchParams;
+const query = readShipQuery(params);
+const asked = Number(params.get("page"));
+
+// A form sends every field, also the untouched ones. Drop those so a shared link stays short.
+if ([...params].some(([key, value]) => value === "" || (key === "sort" && value === "newest"))) {
+  return Astro.redirect(`/ships${shipParams(query, Number.isSafeInteger(asked) ? asked : 1)}`);
+}
+
+const [found, choices] = await Promise.all([searchShips(query, asked), shipChoices()]);
+const { rows, total, hours, page, pages } = found;
+
+const narrowed = Boolean(query.q || query.program || query.country || query.year !== null || query.min !== null);
+
+// A value from a link that has no ships still shows as chosen, so the form says what is being searched.
+const programOptions = choices.programs.some((p) => p.slug === query.program) || !query.program
+  ? choices.programs
+  : [...choices.programs, { slug: query.program, name: query.program }];
+const countryOptions = [...new Set([...choices.countries, ...(query.country ? [query.country] : [])])]
+  .map((code) => [code, countryName(code)] as const)
+  .sort((a, b) => a[1].localeCompare(b[1]));
+const yearOptions = [...new Set([...choices.years, ...(query.year === null ? [] : [query.year])])].sort((a, b) => b - a);
+
+// Project links are written by participants, so only web addresses become links.
+const isWeb = (url: string | null): url is string => url !== null && /^\s*https?:\/\//i.test(url);
+
+const field = "h-10 w-full min-w-0 rounded-md border border-input bg-background px-2.5 text-base outline-none focus:border-ring sm:text-sm";
+const link = "underline-offset-4 hover:text-foreground hover:underline";
+---
+
+<Layout title="Ships · Moneta" noindex>
+  <h1 class="text-3xl font-semibold tracking-tight">Ships</h1>
+  <p class="mt-2 max-w-2xl text-base text-muted-foreground">
+    Search every approved ship by project name, code link or demo link. The address of this page keeps your search, so you can share it.
+  </p>
+
+  <form action="/ships" role="search" class="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.5fr)_auto]">
+    <input
+      type="search"
+      name="q"
+      value={query.q}
+      maxlength="200"
+      aria-label="Project name, code link or demo link"
+      placeholder="Search a project name or link"
+      autocomplete="off"
+      class="col-span-full h-11 w-full min-w-0 rounded-lg border border-input bg-background px-4 text-base outline-none focus:border-ring"
+    />
+    <select name="program" aria-label="Program" class={field}>
+      <option value="">All programs</option>
+      {programOptions.map((p) => <option value={p.slug} selected={p.slug === query.program}>{p.name}</option>)}
+    </select>
+    <select name="country" aria-label="Country" class={field}>
+      <option value="">All countries</option>
+      {countryOptions.map(([code, name]) => <option value={code} selected={code === query.country}>{name}</option>)}
+    </select>
+    <select name="year" aria-label="Year approved" class={field}>
+      <option value="">Any year</option>
+      {yearOptions.map((year) => <option value={year} selected={year === query.year}>{year}</option>)}
+    </select>
+    <input type="number" name="min" min="0" step="any" value={query.min ?? ""} aria-label="Minimum hours" placeholder="Minimum hours" class={field} />
+    <select name="sort" aria-label="Sort by" class={field}>
+      {SHIP_SORTS.map(([id, label]) => <option value={id} selected={id === query.sort}>{label}</option>)}
+    </select>
+    <button class="h-10 cursor-pointer rounded-md bg-primary px-5 font-medium text-primary-foreground">Search</button>
+  </form>
+  {narrowed && <p class="mt-3 text-xs"><a class="underline underline-offset-4" href="/ships">Clear search and filters</a></p>}
+
+  <Section
+    title={`${num(total)} ${total === 1 ? "ship" : "ships"}`}
+    note={`${num(hours)} approved hours`}
+    href={total ? `/export/ships.csv${shipParams(query)}` : undefined}
+    action={total > SHIPS_CSV_MAX ? `CSV of the first ${num(SHIPS_CSV_MAX)}` : "Download CSV"}
+  >
+    {
+      rows.length === 0 ? (
+        <p class="text-muted-foreground">{narrowed ? "No ships match. Try fewer words or fewer filters." : "No ships have been loaded yet."}</p>
+      ) : (
+        <div class="overflow-x-auto">
+          <table class="w-full tabular-nums">
+            <thead class="text-xs text-muted-foreground">
+              <tr class="border-b">
+                <th class="py-2 text-left font-normal">Project</th>
+                <th class="px-2 py-2 text-left font-normal max-lg:hidden">Program</th>
+                <th class="px-2 py-2 text-left font-normal max-lg:hidden">Person</th>
+                <th class="px-2 py-2 text-left font-normal max-lg:hidden">Country</th>
+                <th class="px-2 py-2 text-right font-normal max-lg:hidden">Approved</th>
+                <th class="px-2 py-2 text-right font-normal">Hours</th>
+                <th class="py-2 pl-2 text-right font-normal">Stars</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((s) => {
+                const program = { href: `/programs/${s.programSlug}`, name: s.programName };
+                const person = s.personSlug ? { href: `/people/${s.personSlug}`, name: s.personName || s.personHandle || s.personSlug } : null;
+                const country = s.country === "??" ? null : { href: `/countries/${s.country.toLowerCase()}`, name: countryName(s.country) };
+                return (
+                  <tr class="border-b border-border/60 align-top">
+                    <td class="w-full py-2 pr-2 lg:w-2/5">
+                      <span class="block wrap-anywhere">{s.name}</span>
+                      <span class="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                        {isWeb(s.demoUrl) && <a class={link} href={s.demoUrl} rel="noreferrer nofollow">Demo</a>}
+                        {isWeb(s.codeUrl) && <a class={link} href={s.codeUrl} rel="noreferrer nofollow">Code</a>}
+                        <a class:list={[link, "lg:hidden"]} href={program.href}>{program.name}</a>
+                        {person && <a class:list={[link, "wrap-anywhere lg:hidden"]} href={person.href}>{person.name}</a>}
+                        {country && <a class:list={[link, "lg:hidden"]} href={country.href}>{country.name}</a>}
+                        {s.approvedAt && <span class="lg:hidden">{s.approvedAt}</span>}
+                      </span>
+                    </td>
+                    <td class="px-2 py-2 max-lg:hidden">
+                      <a class="underline-offset-4 hover:underline" href={program.href}>{program.name}</a>
+                    </td>
+                    <td class="px-2 py-2 max-lg:hidden">
+                      {person ? <a class="block max-w-40 truncate underline-offset-4 hover:underline" href={person.href}>{person.name}</a> : <span class="text-muted-foreground">-</span>}
+                    </td>
+                    <td class="px-2 py-2 max-lg:hidden">
+                      {country ? <a class="underline-offset-4 hover:underline" href={country.href}>{country.name}</a> : <span class="text-muted-foreground">-</span>}
+                    </td>
+                    <td class="px-2 py-2 text-right whitespace-nowrap text-muted-foreground max-lg:hidden">{s.approvedAt ?? "-"}</td>
+                    <td class="px-2 py-2 text-right">{decimal(s.hours)}</td>
+                    <td class="py-2 pl-2 text-right">{num(s.stars)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )
+    }
+    {
+      pages > 1 && (
+        <nav class="mt-5 flex items-center justify-between gap-4 text-sm" aria-label="Pages">
+          {page > 1 ? <a class="underline underline-offset-4" rel="prev" href={`/ships${shipParams(query, page - 1)}`}>Previous</a> : <span />}
+          <span class="text-muted-foreground tabular-nums">
+            Page {num(page)} of {num(pages)}
+          </span>
+          {page < pages ? <a class="underline underline-offset-4" rel="next" href={`/ships${shipParams(query, page + 1)}`}>Next</a> : <span />}
+        </nav>
+      )
+    }
+  </Section>
+
+  <p class="mt-8 max-w-2xl text-xs text-muted-foreground">
+    Everything here is from Ships. Hours are what Ships holds for each ship, and hours added by shipping a project again often don't reach
+    it, so a total may be low. Stardance hours in particular may be incomplete. For a few Stardance projects the approved time on Stardance is counted instead. A person is shown only when Ships can link the ship to someone. A CSV file holds at most {num(SHIPS_CSV_MAX)} ships.
+  </p>
+</Layout>

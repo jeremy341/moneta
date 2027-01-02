@@ -1,0 +1,131 @@
+---
+// Rankings, Top shippers: the top ten for everyone, any program or any country, and who leads each.
+import { boardOptions, boardProgram, listLeaders } from "@moneta/db";
+import { num } from "../lib/format";
+import { countryName } from "../lib/geo";
+import TopShippers from "./TopShippers.astro";
+
+const params = Astro.url.searchParams;
+const wantedProgram = (params.get("program") ?? "").trim().slice(0, 120);
+const wantedCountry = (params.get("country") ?? "").trim().slice(0, 40).toUpperCase();
+const asked = params.get("by");
+const by = asked === "program" || asked === "country" ? asked : wantedProgram ? "program" : wantedCountry ? "country" : "all";
+
+const [options, leaders, program] = await Promise.all([
+  by === "all" ? null : boardOptions(),
+  by === "all" ? [] : listLeaders(by),
+  by === "program" && wantedProgram ? boardProgram({ slug: wantedProgram }) : null,
+]);
+const country =
+  by === "country" && /^[A-Z]{2}$/.test(wantedCountry) && wantedCountry !== "ZZ" && countryName(wantedCountry) !== wantedCountry
+    ? wantedCountry
+    : "";
+const unknown = by === "program" ? Boolean(wantedProgram && !program) : by === "country" && Boolean(wantedCountry && !country);
+const picked = program?.name ?? (country ? countryName(country) : null);
+
+/** What the picker offers: every program or country with a list, by name. */
+const choices =
+  by === "program"
+    ? (options?.programs ?? []).map((p) => ({ value: p.slug, name: p.name }))
+    : (options?.countries ?? []).map((c) => ({ value: c.code.toLowerCase(), name: countryName(c.code) })).sort((a, b) => a.name.localeCompare(b.name));
+const chosen = program?.slug ?? country.toLowerCase();
+
+const groups = leaders.flatMap((l) => {
+  const name = by === "program" ? l.programName : countryName(l.key);
+  const value = by === "program" ? l.programSlug : l.key.toLowerCase();
+  return name && value ? [{ ...l, name, value }] : [];
+});
+const topTen = (value: string) => `/rankings?${new URLSearchParams({ tab: "people", by, [by]: value })}`;
+const views = [
+  ["all", "Everyone"],
+  ["program", "By program"],
+  ["country", "By country"],
+] as const;
+---
+
+<nav class="flex flex-wrap gap-2" aria-label="Which people">
+  {
+    views.map(([id, label]) => (
+      <a
+        href={id === "all" ? "/rankings?tab=people" : `/rankings?tab=people&by=${id}`}
+        aria-current={id === by ? "page" : undefined}
+        class:list={["rounded-full border px-3 py-1", id === by ? "border-foreground bg-foreground text-background" : "text-muted-foreground hover:text-foreground"]}
+      >
+        {label}
+      </a>
+    ))
+  }
+</nav>
+
+{
+  by === "all" ? (
+    <div class="mt-6 max-w-3xl">
+      <h2 class="mb-3 text-base font-medium">Top 10 by approved hours, all programs</h2>
+      <TopShippers scope="all" />
+    </div>
+  ) : (
+    <>
+      <form action="/rankings" class="mt-5 flex max-w-xl gap-3">
+        <input type="hidden" name="tab" value="people" />
+        <input type="hidden" name="by" value={by} />
+        <label class="min-w-0 flex-1">
+          <span class="sr-only">{by === "program" ? "Program" : "Country"}</span>
+          <select name={by} class="h-10 w-full min-w-0 rounded-lg border border-input bg-background px-3 outline-none focus:border-ring">
+            <option value="">{by === "program" ? "Pick a program" : "Pick a country"}</option>
+            {choices.map((c) => (
+              <option value={c.value} selected={c.value === chosen}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="submit" class="h-10 shrink-0 cursor-pointer rounded-lg bg-foreground px-4 font-medium text-background">
+          Show top 10
+        </button>
+      </form>
+
+      {unknown && <p class="mt-4 text-muted-foreground">We don't know that {by}. Pick one from the list.</p>}
+
+      {picked && (
+        <div class="mt-6 max-w-3xl">
+          <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h2 class="text-base font-medium">
+              Top 10 {by === "program" ? "in" : "from"} {picked}
+            </h2>
+            <a class="text-xs underline underline-offset-4" href={program ? `/programs/${program.slug}` : `/countries/${country.toLowerCase()}`}>
+              {by === "program" ? "Program page" : "Country page"}
+            </a>
+          </div>
+          <TopShippers scope={by} id={program ? (program.shipsId ?? "") : country} />
+        </div>
+      )}
+
+      <section class="mt-10 border-t pt-4">
+        <h2 class="text-base font-medium">Who leads each {by}</h2>
+        <p class="text-xs text-muted-foreground">
+          The person with the most approved hours {by === "program" ? "in each program" : "from each country"}, biggest first. Pick a name
+          of a {by} to see its top 10. Only places with 5 or more people are listed.
+        </p>
+        {groups.length === 0 ? (
+          <p class="mt-4 text-muted-foreground">No lists yet.</p>
+        ) : (
+          <ul class="mt-3 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
+            {groups.map((g) => (
+              <li class="flex min-w-0 items-center justify-between gap-3 border-b border-border/60 py-2">
+                <div class="min-w-0">
+                  <a class="block truncate font-medium underline-offset-4 hover:underline" href={topTen(g.value)}>
+                    {g.name}
+                  </a>
+                  <a class="block truncate text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" href={`/people/${encodeURIComponent(g.slug)}`}>
+                    {g.displayName ?? g.handle}
+                  </a>
+                </div>
+                <span class="shrink-0 tabular-nums">{num(g.hours)} h</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  )
+}

@@ -1,0 +1,73 @@
+---
+// The ten people with the most approved hours, linked to their pages, with a link to the full board
+// for the same program or country. Only people with a GitHub name the program recorded are listed.
+import { boardProgram, listCoverage, peopleBoard } from "@moneta/db";
+import { decimal, num, percent } from "../lib/format";
+
+interface Props {
+  scope: "all" | "program" | "country";
+  /** Program's Ships id or country code. */
+  id?: string;
+}
+const { scope, id = "" } = Astro.props;
+
+const program = scope === "program" && id ? await boardProgram({ shipsId: id }) : null;
+// A program or country we cannot name gets no list, never everyone's.
+const known = scope === "all" || (scope === "program" ? program !== null : id !== "" && id !== "??");
+const country = scope === "country" ? id : undefined;
+const [board, coverage] = await Promise.all([
+  known ? peopleBoard({ programId: program?.id, country, size: 10 }) : null,
+  known ? listCoverage(program?.id, country) : null,
+]);
+const rows = board?.rows ?? [];
+const full =
+  scope === "program"
+    ? `/people?program=${encodeURIComponent(program?.slug ?? "")}`
+    : scope === "country"
+      ? `/people?country=${id.toLowerCase()}`
+      : "/people";
+---
+
+{
+  rows.length === 0 ? (
+    <p class="text-muted-foreground">No list here: it needs at least 5 people with a recorded GitHub name.</p>
+  ) : (
+    <>
+      <table class="w-full tabular-nums">
+        <thead class="text-xs text-muted-foreground">
+          <tr class="border-b">
+            <th class="w-8 py-2 text-left font-normal">#</th>
+            <th class="px-2 py-2 text-left font-normal">Person</th>
+            <th class="px-2 py-2 text-right font-normal">Hours</th>
+            <th class="py-2 pl-2 text-right font-normal">Ships</th>
+            {scope !== "program" && <th class="py-2 pl-4 text-right font-normal max-sm:hidden">Programs</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr class="border-b border-border/60">
+              <td class="py-1.5 text-muted-foreground">{r.rank}</td>
+              <td class="w-full max-w-0 truncate px-2 py-1.5">
+                <a class="underline-offset-4 hover:underline" href={`/people/${encodeURIComponent(r.slug)}`}>{r.displayName ?? r.handle}</a>
+                {r.displayName && r.displayName !== r.handle && <span class="ml-2 text-xs text-muted-foreground">@{r.handle}</span>}
+              </td>
+              <td class="px-2 py-1.5 text-right">{r.hours < 10 ? decimal(r.hours) : num(r.hours)}</td>
+              <td class="py-1.5 pl-2 text-right">{num(r.ships)}</td>
+              {scope !== "program" && <td class="py-1.5 pl-4 text-right max-sm:hidden">{num(r.programs)}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p class="mt-3">
+        <a class="underline underline-offset-4" href={full}>
+          See all {num(board!.group)} ranked people{scope === "program" ? " in this program" : scope === "country" ? " from this country" : ""}
+        </a>
+      </p>
+    </>
+  )
+}
+<p class="mt-2 max-w-2xl text-xs text-muted-foreground">
+  Approved hours as Ships shows them. Hours from shipping a project again don't always reach Ships, so a total may be low.
+  Only ships with a GitHub name the program recorded, or a linked account, count toward a person.
+  {coverage !== null && ` Here that is ${percent(coverage)} of ships.`}
+</p>

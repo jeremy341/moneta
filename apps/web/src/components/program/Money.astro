@@ -38,7 +38,8 @@ const value = (cents: number | null, label: "actual" | "estimate", source: strin
     <>
       <p class="mt-4 text-xs text-muted-foreground">
         Read from the HCB organization “{org.name}”, matched to this program by its name. Money out includes transfers to other
-        organizations and money set aside on card grants. Money in includes grant money that came back.
+        organizations and money set aside on card grants. Money in includes grant money that came back. Balance is HCB's own figure,
+        which also counts card holds it does not list yet, so it can differ a little from the lines added up.
       </p>
       <Figures
         class="mt-4"

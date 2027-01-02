@@ -1,0 +1,29 @@
+---
+interface Props {
+  events: { title: string; startsAt: Date; program?: string | null; slug?: string | null }[];
+}
+
+const { events } = Astro.props;
+---
+
+{
+  events.length === 0 ? (
+    <p class="text-muted-foreground">No events yet.</p>
+  ) : (
+    <ul>
+      {events.map((e) => (
+        <li class="flex gap-3 border-b py-2 last:border-0">
+          <span class="min-w-0 flex-1">
+            {e.program && e.slug && (
+              <a class="mr-2 font-medium underline-offset-4 hover:underline" href={`/programs/${e.slug}`}>
+                {e.program}
+              </a>
+            )}
+            {e.title}
+          </span>
+          <time class="text-muted-foreground tabular-nums">{e.startsAt.toISOString().slice(0, 10)}</time>
+        </li>
+      ))}
+    </ul>
+  )
+}

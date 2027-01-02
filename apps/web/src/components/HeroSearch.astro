@@ -1,0 +1,96 @@
+---
+// The big search box, with matching programs listed as you type.
+interface Props {
+  programs: { name: string; slug: string; status: string | null; category: string | null }[];
+}
+
+const { programs } = Astro.props;
+---
+
+<form action="/programs" role="search" class="relative mx-auto w-full max-w-xl" data-programs={JSON.stringify(programs)}>
+  <div class="flex gap-2">
+    <div class="relative flex-1">
+      <input
+        type="search"
+        name="q"
+        id="search"
+        autocomplete="off"
+        role="combobox"
+        aria-expanded="false"
+        aria-controls="matches"
+        aria-label="Search programs"
+        placeholder="Search programs"
+        class="h-12 w-full rounded-lg border border-input bg-card px-4 text-base sm:pr-16 outline-none focus-visible:border-ring"
+      />
+      <kbd
+        data-search-key
+        class="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 rounded border px-1.5 font-sans text-[11px] text-muted-foreground sm:block"
+      >Ctrl K</kbd>
+    </div>
+    <button class="h-12 cursor-pointer rounded-lg bg-primary px-5 font-medium text-primary-foreground hover:bg-primary/90">Search</button>
+  </div>
+  <ul id="matches" role="listbox" hidden class="absolute inset-x-0 top-14 z-10 overflow-hidden rounded-lg border bg-popover text-left shadow-2xl"></ul>
+</form>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>("[data-programs]")!;
+  const input = form.querySelector<HTMLInputElement>("input")!;
+  const list = form.querySelector<HTMLUListElement>("ul")!;
+  const programs: { name: string; slug: string; status: string | null; category: string | null }[] = JSON.parse(
+    form.dataset.programs!,
+  );
+  let matches: typeof programs = [];
+  let active = -1;
+
+  function show() {
+    const text = input.value.trim().toLowerCase();
+    matches = text
+      ? programs.filter((p) => `${p.name} ${p.category ?? ""}`.toLowerCase().includes(text)).slice(0, 6)
+      : [];
+    list.replaceChildren(
+      ...matches.map((p, i) => {
+        const item = document.createElement("li");
+        item.id = `match-${i}`;
+        item.role = "option";
+        item.ariaSelected = String(i === active);
+        const link = document.createElement("a");
+        link.href = `/programs/${p.slug}`;
+        link.className = `flex justify-between gap-3 px-4 py-2.5 hover:bg-accent ${i === active ? "bg-accent" : ""}`;
+        const name = document.createElement("span");
+        name.textContent = p.name;
+        const about = document.createElement("span");
+        about.className = "text-muted-foreground";
+        about.textContent = [p.category, p.status].filter(Boolean).join(" · ");
+        link.append(name, about);
+        item.append(link);
+        return item;
+      }),
+    );
+    list.hidden = matches.length === 0;
+    input.ariaExpanded = String(!list.hidden);
+    if (active >= 0) input.setAttribute("aria-activedescendant", `match-${active}`);
+    else input.removeAttribute("aria-activedescendant");
+  }
+
+  input.addEventListener("input", () => {
+    active = -1;
+    show();
+  });
+  input.addEventListener("focus", show);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      active = matches.length ? (active + step + matches.length) % matches.length : -1;
+      show();
+    } else if (event.key === "Enter" && active >= 0) {
+      event.preventDefault();
+      location.href = `/programs/${matches[active]!.slug}`;
+    } else if (event.key === "Escape") {
+      list.hidden = true;
+    }
+  });
+  form.addEventListener("focusout", (event) => {
+    if (!form.contains(event.relatedTarget as Node | null)) list.hidden = true;
+  });
+</script>

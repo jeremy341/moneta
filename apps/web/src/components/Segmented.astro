@@ -1,0 +1,27 @@
+---
+// Views within a page. Plain links, so every view has its own address and needs no script.
+interface Props {
+  options: readonly (readonly [string, string])[];
+  active: string;
+  href?: (id: string) => string;
+}
+
+const { options, active, href = (id) => `?tab=${id}` } = Astro.props;
+---
+
+<nav class="mb-4 inline-flex max-w-full overflow-x-auto rounded-md border bg-background p-0.5">
+  {
+    options.map(([id, label]) => (
+      <a
+        href={href(id)}
+        aria-current={id === active ? "true" : undefined}
+        class:list={[
+          "rounded px-3 py-1 whitespace-nowrap",
+          id === active ? "bg-secondary" : "text-muted-foreground hover:text-foreground",
+        ]}
+      >
+        {label}
+      </a>
+    ))
+  }
+</nav>

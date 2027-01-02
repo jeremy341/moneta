@@ -206,10 +206,15 @@ export async function importLogged() {
     ["Macondo", macondo],
     ["Stardance", stardance],
   ] as const;
-  // LOGGED_SITE=stardance reads that one site only.
+  // LOGGED_SITE=stardance reads that one site only. Stardance is read only when asked for, by that or
+  // by STARDANCE_PROJECT: it is thousands of pages, and the next Ships run counts what it finds.
   const asked = process.env.LOGGED_SITE?.toLowerCase();
+  const wanted = (name: string) => {
+    if (asked) return name.toLowerCase() === asked;
+    return name !== "Stardance" || !!process.env.STARDANCE_PROJECT;
+  };
   // One site being down must not stop the others.
-  for (const [name, job] of sites.filter(([name]) => !asked || name.toLowerCase() === asked)) {
+  for (const [name, job] of sites.filter(([name]) => wanted(name))) {
     try {
       parts.push(`${name} ${await job()} projects`);
     } catch (error) {

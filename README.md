@@ -1,5 +1,19 @@
 # moneta
-The unifed platform for analyzing ysws
+
+Public analytics for every Hack Club YSWS program. Moneta remembers every dollar.
+
+## What is there now
+
+- A page for each program: activity, hours, people, countries, money from HCB and fines.
+- People pages and a search over every ship, using only what Ships publishes.
+- Countries, movement between programs, performance, rankings and side-by-side comparison.
+- CSV downloads.
+
+## Where hours come from
+
+Hours come from the Ships API, which keeps one record for each time a project was approved. Later ships often never
+reach it, most visibly on Stardance, so Stardance hours are marked "may be incomplete". Details and numbers are in
+[docs/Moneta data sources.md](docs/Moneta%20data%20sources.md).
 
 
 ## Run it locally
@@ -25,6 +39,14 @@ npm run api       # API on http://localhost:3000
 ## Data
 
 No keys are needed. `npm run collect` takes several minutes, mostly for HCB. Run one source with
-`npm run collect -- ships` (also `catalog`, `events`, `fines`, `hcb`). Shipper totals are counted in memory. People
-pages keep what Ships publishes for each person (GitHub name, display name and their ships). Slack ids, emails and
-transaction memos are not stored.
+`npm run collect -- ships` (also `catalog`, `events`, `fines`, `hcb`, `logged`). Shipper totals are counted in memory.
+People pages keep what Ships publishes for each person (GitHub name, display name and their ships). Slack ids, emails
+and transaction memos are not stored.
+
+`logged` reads the time Fallout and Macondo log on their own sites. Stardance is read only when asked for, because it is
+thousands of pages and the next `ships` run counts the approved time it finds. To read one project (Git Bash syntax):
+
+```sh
+STARDANCE_PROJECT=<id> LOGGED_SITE=stardance npm run collect -- logged
+npm run collect -- ships
+```

@@ -31,6 +31,9 @@ export function followTheMoney(parts: MoneyPart[], limits = { sources: 8, progra
   const topSources = biggest(sources, limits.sources);
   const topPrograms = biggest(programs, limits.programs);
   const topSpending = biggest(spending, limits.spending);
+  // A kind of line can be money in and money out, such as bank transactions. A flow chart cannot
+  // loop back on itself, so the spending end then gets its own name.
+  const spent = (name: string) => (topSources.has(name) || topPrograms.has(name) ? `${name} (out)` : name);
 
   const links = new Map<string, number>();
   const balance = new Map<string, number>();
@@ -41,7 +44,7 @@ export function followTheMoney(parts: MoneyPart[], limits = { sources: 8, progra
       add(links, JSON.stringify([topSources.has(p.name) ? p.name : "Other sources", program]), p.cents);
       add(balance, program, p.cents);
     } else {
-      add(links, JSON.stringify([program, topSpending.has(p.name) ? p.name : "Other spending"]), p.cents);
+      add(links, JSON.stringify([program, topSpending.has(p.name) ? spent(p.name) : "Other spending"]), p.cents);
       add(balance, program, -p.cents);
     }
   }

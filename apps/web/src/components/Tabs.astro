@@ -1,0 +1,42 @@
+---
+// Views within a page. Plain links, so every view has its own address and needs no script.
+interface Props {
+  options: readonly (readonly [id: string, label: string, count?: string])[];
+  active: string;
+  href?: (id: string) => string;
+  class?: string;
+  /** "pills" is for a second row under a first one: it wraps, so nothing is off screen. */
+  variant?: "line" | "pills";
+}
+
+const { options, active, href = (id) => `?tab=${id}`, class: extra, variant = "line" } = Astro.props;
+const pills = variant === "pills";
+---
+
+<nav data-tabs class:list={["tabs flex", pills ? "flex-wrap gap-1" : "gap-4 overflow-x-auto border-b", extra]}>
+  {
+    options.map(([id, label, count]) => (
+      <a
+        href={href(id)}
+        aria-current={id === active ? "page" : undefined}
+        class:list={[
+          "whitespace-nowrap",
+          pills ? "rounded-md px-2.5 py-1" : "-mb-px border-b-2 py-2",
+          id === active ? (pills ? "bg-accent" : "border-foreground") : "text-muted-foreground hover:text-foreground",
+          id !== active && !pills && "border-transparent",
+        ]}
+      >
+        {label}
+        {count && <span class="ml-1 text-xs text-muted-foreground tabular-nums">{count}</span>}
+      </a>
+    ))
+  }
+</nav>
+
+<script>
+  // On a narrow screen the row scrolls. Keep the current view in sight.
+  for (const nav of document.querySelectorAll<HTMLElement>("[data-tabs]")) {
+    const current = nav.querySelector<HTMLElement>("[aria-current]");
+    if (current) nav.scrollLeft = current.offsetLeft - nav.offsetLeft - (nav.clientWidth - current.clientWidth) / 2;
+  }
+</script>

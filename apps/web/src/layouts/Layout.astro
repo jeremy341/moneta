@@ -1,35 +1,48 @@
 ---
-import { siteCounts } from "@moneta/db";
-import { Input } from "@/components/ui/input";
+import { countryRows, programRows, siteCounts } from "@moneta/db";
 import Logo from "../components/Logo.astro";
+import { countryName } from "../lib/geo";
 import "../styles/global.css";
 
 interface Props {
   title: string;
-  sample?: boolean;
-  /** Where we are below "moneta", as [label, href]. */
-  crumbs?: [string, string?][];
-  /** Tabs in the header as [label, href, active]. Defaults to the site sections. */
-  tabs?: [string, string, boolean][];
-  /** The page brings its own search box. */
-  ownSearch?: boolean;
+  /** For pages about one person: keep them out of search engines. */
+  noindex?: boolean;
 }
 
-const { title, sample = false, crumbs = [], ownSearch = false } = Astro.props;
+const { title, noindex = false } = Astro.props;
 const path = Astro.url.pathname;
+// The main places. Everything else is under More, with a line saying what it is.
 const sections = [
   ["Programs", "/programs"],
-  ["Feed", "/feed"],
+  ["Ships", "/ships"],
+  ["People", "/people"],
+  ["Countries", "/countries"],
+  ["Performance", "/performance"],
   ["Rankings", "/rankings"],
-  ["Compare", "/compare"],
-  ["Shop", "/shop"],
-  ["Timeline", "/timeline"],
-  ["Stats", "/stats"],
-  ["Calculator", "/calculator"],
-  ["About", "/about"],
 ] as const;
-const tabs = Astro.props.tabs ?? sections.map(([label, href]) => [label, href, path.startsWith(href)] as const);
-const counts = await siteCounts();
+const more = [
+  ["Compare", "/compare", "Programs side by side"],
+  ["Stats", "/stats", "Totals and charts for all programs"],
+  ["Feed", "/feed", "Money in and out, newest first"],
+  ["Movement", "/movement", "Where people go after a program"],
+  ["Timeline", "/timeline", "When each program ran, and events"],
+  ["Calculator", "/calculator", "Work out a budget for a new program"],
+  ["Shop", "/shop", "What items cost in each program"],
+  ["Data sources", "/status", "Where the numbers come from and how old they are"],
+  ["About", "/about", "How the numbers are worked out"],
+] as const;
+const isHere = (href: string) => path === href || path.startsWith(`${href}/`);
+
+const [counts, programs, countries] = await Promise.all([siteCounts(), programRows(), countryRows()]);
+// What the Ctrl K box can jump to: [label, address, kind, other words that find it].
+// With nothing typed it shows the first of these.
+const index = [
+  ...sections.map(([label, href]) => [label, href, "Page"]),
+  ...[...programs].sort((a, b) => (b.ships ?? 0) - (a.ships ?? 0)).map((p) => [p.name, `/programs/${p.slug}`, "Program"]),
+  ...countries.filter((c) => c.code !== "??").map((c) => [countryName(c.code), `/countries/${c.code.toLowerCase()}`, "Country"]),
+  ...more.map(([label, href, about]) => [label, href, "Page", about]),
+];
 ---
 
 <!doctype html>
@@ -39,101 +52,108 @@ const counts = await siteCounts();
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{title}</title>
+    {noindex && <meta name="robots" content="noindex" />}
   </head>
   <body class="flex min-h-screen flex-col text-sm leading-relaxed">
-    <canvas id="backdrop" class="pointer-events-none fixed inset-0 -z-10 h-full w-full" aria-hidden="true"></canvas>
-    <header class="sticky top-0 z-20 border-b bg-background/80 backdrop-blur-md">
-      <div class="mx-auto max-w-6xl px-4">
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-2 pt-3">
-          <a href="/" class="flex items-center gap-2 text-base font-semibold tracking-tight">
-            <Logo class="size-6" /> moneta
-          </a>
+    <canvas id="backdrop" class:list={["pointer-events-none fixed inset-0 -z-10 h-full w-full", path !== "/" && "gutters"]} aria-hidden="true"></canvas>
+    <a href="#main" class="sr-only z-40 rounded-md border bg-popover px-3 py-1.5 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
+    <header class="sticky top-0 z-30 border-b bg-background/90 backdrop-blur-md">
+      <div class="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4 lg:gap-5">
+        <a href="/" class="mr-auto flex shrink-0 items-center gap-2 text-base font-semibold tracking-tight lg:mr-0">
+          <Logo class="size-6" /> moneta
+        </a>
+        <span class="hidden text-xs text-muted-foreground tabular-nums xl:inline">
+          {counts.ships.toLocaleString("en-US")} ships, {counts.programs} programs
+        </span>
+        <nav aria-label="Main" class="ml-auto hidden items-center gap-5 lg:flex">
           {
-            crumbs.map(([label, href]) => (
-              <>
-                <span class="text-muted-foreground/60" aria-hidden="true">/</span>
-                {href ? (
-                  <a class="text-muted-foreground hover:text-foreground" href={href}>
-                    {label}
-                  </a>
-                ) : (
-                  <span>{label}</span>
-                )}
-              </>
-            ))
-          }
-          {crumbs.length === 0 && (
-            <span class="ml-3 hidden text-xs text-muted-foreground tabular-nums md:inline">
-              {counts.programs} programs · {counts.transactions} transactions
-            </span>
-          )}
-          {ownSearch ? (
-            <span class="ml-auto h-8" />
-          ) : (
-            <form action="/programs" role="search" class="relative ml-auto w-full sm:w-64">
-              <Input
-                type="search"
-                name="q"
-                id="search"
-                placeholder="Search programs"
-                aria-label="Search programs"
-                defaultValue={Astro.url.searchParams.get("q") ?? ""}
-                className="pr-14"
-              />
-              <kbd
-                data-search-key
-                class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border px-1 font-sans text-[11px] text-muted-foreground"
-              >Ctrl K</kbd>
-            </form>
-          )}
-        </div>
-        <nav class="mt-1 flex gap-5 overflow-x-auto">
-          {
-            tabs.map(([label, href, active]) => (
-              <a
-                href={href}
-                aria-current={active ? "page" : undefined}
-                class:list={[
-                  "border-b-2 py-2.5 whitespace-nowrap",
-                  active ? "border-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-                ]}
-              >
+            sections.map(([label, href]) => (
+              <a href={href} aria-current={isHere(href) ? "page" : undefined} class:list={[isHere(href) ? "text-foreground" : "text-muted-foreground hover:text-foreground"]}>
                 {label}
               </a>
             ))
           }
         </nav>
+        {/* One menu for both sizes: "More" on a wide screen, "Menu" with every page on a phone. */}
+        <details id="menu" class="group relative max-lg:order-last">
+          <summary
+            class:list={[
+              "flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md max-lg:border max-lg:border-input max-lg:px-2.5 [&::-webkit-details-marker]:hidden",
+              more.some(([, href]) => isHere(href)) ? "lg:text-foreground" : "lg:text-muted-foreground lg:hover:text-foreground",
+            ]}
+          >
+            <span class="lg:hidden">Menu</span>
+            <span class="max-lg:hidden">More</span>
+            <svg viewBox="0 0 12 12" class="size-3 group-open:rotate-180 max-lg:hidden" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
+          </summary>
+          <nav aria-label="All pages" class="absolute top-10 right-0 max-h-[calc(100dvh-5rem)] w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border bg-popover p-1 shadow-2xl">
+            <div class="mb-1 grid grid-cols-2 border-b pb-1 lg:hidden">
+              {
+                sections.map(([label, href]) => (
+                  <a href={href} aria-current={isHere(href) ? "page" : undefined} class:list={["rounded-md px-3 py-2 hover:bg-accent", isHere(href) && "bg-accent"]}>
+                    {label}
+                  </a>
+                ))
+              }
+            </div>
+            {
+              more.map(([label, href, about]) => (
+                <a href={href} aria-current={isHere(href) ? "page" : undefined} class:list={["block rounded-md px-3 py-1.5 hover:bg-accent", isHere(href) && "bg-accent"]}>
+                  <span class="block">{label}</span>
+                  <span class="block text-xs text-muted-foreground">{about}</span>
+                </a>
+              ))
+            }
+          </nav>
+        </details>
+        <button
+          type="button"
+          data-open-search
+          class="flex h-8 cursor-pointer items-center gap-3 rounded-md border border-input px-2.5 text-muted-foreground hover:text-foreground"
+        >
+          Search <kbd data-search-key class="rounded border px-1 font-sans text-[11px] max-sm:hidden">Ctrl K</kbd>
+        </button>
       </div>
     </header>
-    <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
-      {sample && <p class="mb-6 rounded-lg border border-dashed bg-background px-3 py-2 text-muted-foreground">Sample data. These programs are made up.</p>}
+
+    <main id="main" class="mx-auto w-full max-w-6xl flex-1 px-4 pt-8 pb-16">
       <slot />
     </main>
-    <footer class="border-t bg-background/80">
-      <div class="mx-auto flex max-w-6xl flex-wrap justify-between gap-3 px-4 py-5 text-xs text-muted-foreground">
-        <p>Totals and programs only, from public sources. No pages about people.</p>
-        <p class="flex gap-4">
-          <a class="hover:text-foreground" href="/about">How the numbers work</a>
-          <a class="hover:text-foreground" href="/about#data">Data and API</a>
+
+    <footer class="border-t bg-background/90">
+      <div class="mx-auto flex max-w-6xl flex-wrap justify-between gap-3 px-4 py-6 text-xs text-muted-foreground">
+        <p>
+          From public sources: Ships, the YSWS Catalog, Hack Club events and HCB.
+          {counts.shipsAsOf && ` Ships last read ${counts.shipsAsOf}.`}
+        </p>
+        <p class="flex flex-wrap gap-4">
+          {[...sections, ...more].map(([label, href]) => <a class="hover:text-foreground" href={href}>{label}</a>)}
           <a class="hover:text-foreground" href="https://github.com/jeremy341/moneta">GitHub</a>
         </p>
       </div>
     </footer>
+
+    <dialog id="palette" aria-label="Search" class="m-auto mt-24 w-[min(34rem,calc(100vw-2rem))] rounded-lg border bg-popover p-0 text-foreground shadow-2xl backdrop:bg-black/70">
+      <input
+        type="search"
+        autocomplete="off"
+        placeholder="Search programs, people, ships, countries"
+        aria-label="Search programs, people, ships, countries and pages"
+        role="combobox"
+        aria-expanded="true"
+        aria-controls="palette-list"
+        class="h-12 w-full border-b bg-transparent px-4 text-base outline-none"
+      />
+      <ul id="palette-list" role="listbox" class="max-h-80 overflow-y-auto p-1"></ul>
+    </dialog>
+    <div id="tip" hidden class="pointer-events-none fixed z-50 max-w-64 rounded-md border bg-popover px-2.5 py-1.5 text-xs whitespace-pre-line tabular-nums shadow-2xl"></div>
+    <script type="application/json" id="search-index" set:html={JSON.stringify(index).replaceAll("<", "\\u003c")} />
   </body>
 </html>
 
 <script>
   import { dotField, grid } from "../lib/dots";
+  import "../lib/page";
 
   dotField(document.getElementById("backdrop") as HTMLCanvasElement, { layout: grid(28, 1.1), reach: 140, push: 16 });
-
-  const search = document.getElementById("search") as HTMLInputElement | null;
-  const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
-  if (mac) for (const key of document.querySelectorAll("[data-search-key]")) key.textContent = "⌘K";
-  document.addEventListener("keydown", (event) => {
-    if (!search || event.key.toLowerCase() !== "k" || !(mac ? event.metaKey : event.ctrlKey)) return;
-    event.preventDefault();
-    search.focus();
-    search.select();
-  });
 </script>

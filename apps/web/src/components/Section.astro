@@ -1,0 +1,32 @@
+---
+// A part of a page: a hairline, a heading and the content. No box.
+interface Props {
+  title?: string;
+  note?: string;
+  href?: string;
+  action?: string;
+  id?: string;
+  class?: string;
+}
+
+const { title, note, href, action, id, class: extra } = Astro.props;
+---
+
+<section id={id} class:list={["mt-10 min-w-0 border-t pt-4", extra]}>
+  {
+    title && (
+      <div class="mb-4 flex items-baseline justify-between gap-4">
+        <div class="min-w-0">
+          <h2 class="text-base font-medium tracking-tight">{title}</h2>
+          {note && <p class="text-xs text-muted-foreground">{note}</p>}
+        </div>
+        {href && (
+          <a class="shrink-0 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" href={href}>
+            {action}
+          </a>
+        )}
+      </div>
+    )
+  }
+  <slot />
+</section>

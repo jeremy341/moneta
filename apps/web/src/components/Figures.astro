@@ -1,0 +1,28 @@
+---
+// A row of figures with their names. An estimate says so next to its name.
+import type { Label } from "@moneta/db";
+
+interface Props {
+  items: { title: string; value: string; label?: Label; note?: string; href?: string }[];
+  class?: string;
+}
+
+const { items, class: extra } = Astro.props;
+---
+
+<dl class:list={["grid grid-cols-2 gap-x-6 gap-y-5 sm:grid-cols-4", items.length > 4 && (items.length > 8 ? "lg:grid-cols-5" : "lg:grid-cols-8"), extra]}>
+  {
+    items.map((item) => (
+      <div class="min-w-0">
+        <dt class="text-xs text-muted-foreground">
+          {item.title}
+          {item.label === "estimate" && <span class="ml-1 border-b border-dashed border-muted-foreground">est.</span>}
+        </dt>
+        <dd class="mt-0.5 text-xl font-semibold tracking-tight tabular-nums">
+          {item.href ? <a class="underline-offset-4 hover:underline" href={item.href}>{item.value}</a> : item.value}
+        </dd>
+        {item.note && <dd class="text-xs text-muted-foreground">{item.note}</dd>}
+      </div>
+    ))
+  }
+</dl>

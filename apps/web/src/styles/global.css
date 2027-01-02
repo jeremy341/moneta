@@ -46,7 +46,7 @@
   --dot: #262626;
 
   /* Variables the Bklit charts read. */
-  --chart-background: #0a0a0a;
+  --chart-background: #000000;
   --chart-foreground: #ededed;
   --chart-foreground-muted: #8f8f8f;
   --chart-label: #8f8f8f;
@@ -157,10 +157,88 @@
   /* The background sits on html, so the dot canvas can go between it and the page. */
   html {
     @apply bg-background font-sans;
+    /* Jumps to a part of a page stop below the sticky header. */
+    scroll-padding-top: 4rem;
   }
   body {
     @apply text-foreground;
   }
+
+  /* Dropdowns. Newer Chromium draws the list in the page's colours; other browsers keep their own list. */
+  select {
+    cursor: pointer;
+    background-color: var(--card);
+  }
+  option,
+  optgroup {
+    background-color: var(--popover);
+    color: var(--foreground);
+  }
+  @supports not (appearance: base-select) {
+    select {
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%238f8f8f' stroke-width='1.5'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 0.6rem center;
+      background-size: 1rem;
+    }
+  }
+  @supports (appearance: base-select) {
+    select,
+    select::picker(select) {
+      appearance: base-select;
+    }
+    select {
+      align-items: center;
+      gap: 0.5rem;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    select::picker-icon {
+      content: "";
+      margin-inline-start: auto;
+      width: 0.4rem;
+      height: 0.4rem;
+      flex: none;
+      border: solid var(--muted-foreground);
+      border-width: 0 1.5px 1.5px 0;
+      transform: translateY(-25%) rotate(45deg);
+    }
+    select::picker(select) {
+      margin-block: 0.25rem;
+      min-width: anchor-size(width);
+      max-height: min(20rem, 60vh);
+      overflow-y: auto;
+      padding: 0.25rem;
+      border: 1px solid var(--input);
+      border-radius: var(--radius);
+      background: var(--popover);
+      color: var(--foreground);
+      box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
+    }
+    option {
+      min-height: 0;
+      padding: 0.4rem 0.6rem;
+      border-radius: calc(var(--radius) * 0.6);
+      cursor: pointer;
+    }
+    option::checkmark {
+      display: none;
+    }
+    option:hover,
+    option:focus-visible,
+    option:checked {
+      background: var(--accent);
+    }
+    option:checked {
+      font-weight: 600;
+    }
+  }
+}
+
+/* Off the home page the dots stay beside the content, so nothing is read over them. */
+.gutters {
+  mask-image: linear-gradient(to right, #000 calc(50% - 40rem), transparent calc(50% - 36rem), transparent calc(50% + 36rem), #000 calc(50% + 40rem));
 }
 
 /* Solid = actual or published. Hatched = estimate. */
@@ -172,4 +250,25 @@
 .hatch-neutral {
   box-shadow: inset 0 0 0 1px var(--chart-3);
   background: repeating-linear-gradient(45deg, var(--chart-3) 0 1.5px, transparent 1.5px 7px);
+}
+
+/* Rows of views scroll sideways without a scrollbar across them. */
+.tabs {
+  scrollbar-width: none;
+}
+
+/* The programs table leaves columns out on small screens. The one it is sorted by stays. */
+.show-sorted[data-sort="hours"] tr > :nth-child(3),
+.show-sorted[data-sort="shippers"] tr > :nth-child(4),
+.show-sorted[data-sort="countries"] tr > :nth-child(5),
+.show-sorted[data-sort="spent"] tr > :nth-child(6),
+.show-sorted[data-sort="cost"] tr > :nth-child(7) {
+  display: table-cell;
+}
+
+/* Room for the arrow, over whatever padding the dropdown was given. */
+@supports not (appearance: base-select) {
+  select {
+    padding-inline-end: 2rem;
+  }
 }

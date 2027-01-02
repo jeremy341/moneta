@@ -1,13 +1,16 @@
 ---
-// The mark: an M lit up on a 5 × 5 grid of dots, the same grid as the background.
+// The mark: a coin made of dots, with an M lit on it. Moneta means coin.
 interface Props {
   class?: string;
 }
 
 const M = ["10001", "11011", "10101", "10001", "10001"];
-const dots = M.flatMap((row, y) => [...row].map((on, x) => ({ x: 4 + x * 6, y: 4 + y * 6, on: on === "1" })));
+/** A 7 x 7 grid with its corners cut off, so it reads as round. The M sits on the middle 5 x 5. */
+const dots = Array.from({ length: 49 }, (_, i) => ({ col: i % 7, row: Math.floor(i / 7) }))
+  .filter(({ col, row }) => Math.hypot(col - 3, row - 3) <= 3.4)
+  .map(({ col, row }) => ({ x: 16 + (col - 3) * 4.5, y: 16 + (row - 3) * 4.5, on: M[row - 1]?.[col - 1] === "1" }));
 ---
 
 <svg viewBox="0 0 32 32" class={Astro.props.class} aria-hidden="true">
-  {dots.map((d) => <circle cx={d.x} cy={d.y} r="2.6" class={d.on ? "fill-chart-1" : "fill-border"} />)}
+  {dots.map((d) => <circle cx={d.x} cy={d.y} r="1.95" class={d.on ? "fill-chart-1" : "fill-muted-foreground/35"} />)}
 </svg>

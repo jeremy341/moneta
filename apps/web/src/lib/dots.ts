@@ -142,32 +142,3 @@ export function grid(spacing: number, radius: number) {
     return { dots, radius };
   };
 }
-
-const glyphs: Record<string, string[]> = {
-  M: ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
-  O: ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
-  N: ["10001", "10001", "11001", "10101", "10011", "10001", "10001"],
-  E: ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
-  T: ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
-  A: ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
-};
-
-/** A word spelled in lit dots on a grid, with one spare column and row of unlit dots around it. */
-export function word(text: string) {
-  const rows = Array.from({ length: 7 }, (_, y) => [...text].map((letter) => glyphs[letter]![y]).join("00"));
-  const columns = rows[0]!.length + 2;
-  return (width: number, height: number) => {
-    // Spare height, so dots pushed out of the word are not cut off.
-    const cell = Math.min(width / columns, height / 13);
-    const left = (width - cell * columns) / 2 + cell / 2;
-    const top = (height - cell * 9) / 2 + cell / 2;
-    const dots: Dot[] = [];
-    for (let y = 0; y < 9; y++) {
-      for (let x = 0; x < columns; x++) {
-        const lit = rows[y - 1]?.[x - 1] === "1";
-        dots.push({ x: left + x * cell, y: top + y * cell, lit, size: lit ? 1 : 0.45 });
-      }
-    }
-    return { dots, radius: cell * 0.36 };
-  };
-}

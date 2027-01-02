@@ -1,0 +1,16 @@
+---
+// Team projects often reach Ships without an author, and the counts of people then lean on the
+// repository owner's name. Where that is most of a program, say so next to the numbers.
+import { percent } from "../lib/format";
+
+interface Props {
+  /** Share of the program's ships whose author Ships names. */
+  named: number;
+}
+const { named } = Astro.props;
+---
+
+<p class="mt-6 max-w-2xl text-sm text-muted-foreground">
+  Ships names the author on only {percent(named)} of this program's ships. For the rest, the name is guessed from who owns
+  the repository, so a team project can count as one person. Read the numbers about people here as rough.
+</p>

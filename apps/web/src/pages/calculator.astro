@@ -1,0 +1,96 @@
+---
+// A first draft check: what a program with this many hours would cost.
+import { BUDGET_CENTS_PER_HOUR, programRows } from "@moneta/db";
+import Panel from "../components/Panel.astro";
+import Layout from "../layouts/Layout.astro";
+import { money, num } from "../lib/format";
+
+const read = (key: string, fallback: number, max: number) => {
+  const value = Number(Astro.url.searchParams.get(key) ?? fallback);
+  return Number.isFinite(value) ? Math.min(max, Math.max(0, value)) : fallback;
+};
+const hours = read("hours", 1000, 1_000_000);
+const rate = read("rate", 5, 1000);
+
+const budget = Math.round(hours * BUDGET_CENTS_PER_HOUR);
+const payout = Math.round(hours * Math.round(rate * 100));
+
+const programs = await programRows();
+const similar = programs
+  .filter((p) => p.hours !== null)
+  .sort((a, b) => Math.abs(a.hours! - hours) - Math.abs(b.hours! - hours))
+  .slice(0, 3);
+const input = "mt-1 h-10 w-full rounded-lg border border-input bg-background px-3 text-base tabular-nums";
+---
+
+<Layout title="Calculator · Moneta" sample={programs.some((p) => p.sample)}>
+  <h1 class="text-2xl font-semibold tracking-tight">Calculator</h1>
+  <p class="mb-4 text-muted-foreground">Planning a YSWS? Put in the hours you expect and the rate you would pay.</p>
+
+  <div class="grid gap-4 lg:grid-cols-2">
+    <Panel>
+      <form class="grid gap-4" data-per-hour={BUDGET_CENTS_PER_HOUR}>
+        <label class="text-muted-foreground">
+          Approved hours
+          <input class={input} type="number" name="hours" min="0" max="1000000" step="1" value={hours} />
+        </label>
+        <label class="text-muted-foreground">
+          Rate paid per hour, in dollars
+          <input class={input} type="number" name="rate" min="0" max="1000" step="0.25" value={rate} />
+        </label>
+        <noscript><button class="h-8 rounded-lg bg-primary px-3 text-primary-foreground">Calculate</button></noscript>
+      </form>
+    </Panel>
+
+    <Panel title="Estimate">
+      <dl class="tabular-nums">
+        <div class="flex justify-between border-b py-2">
+          <dt>Budget (hours × {money(BUDGET_CENTS_PER_HOUR)})</dt>
+          <dd class="text-lg font-semibold" data-out="budget">{money(budget)}</dd>
+        </div>
+        <div class="flex justify-between border-b py-2">
+          <dt>Paid to participants</dt>
+          <dd data-out="payout">{money(payout)}</dd>
+        </div>
+        <div class="flex justify-between py-2">
+          <dt>Left for everything else</dt>
+          <dd data-out="left">{money(budget - payout)}</dd>
+        </div>
+      </dl>
+    </Panel>
+
+    <Panel title="Closest programs by hours" note="What they really spent, where HCB shows it" class="lg:col-span-2">
+      <ul>
+        {similar.map((p) => (
+          <li class="flex flex-wrap justify-between gap-3 border-b py-2 tabular-nums last:border-0">
+            <a class="underline-offset-4 hover:underline" href={`/programs/${p.slug}`}>{p.name}</a>
+            <span class="text-muted-foreground">
+              {num(p.hours)} hours · budget {money(p.budgetCents)} (estimate) · spent {money(p.spendCents)} (actual)
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  </div>
+</Layout>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>("[data-per-hour]")!;
+  const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+  const out = (name: string, cents: number) => {
+    document.querySelector(`[data-out="${name}"]`)!.textContent = usd.format(cents / 100);
+  };
+
+  form.addEventListener("input", () => {
+    const value = (name: string) => Math.max(0, Number((form.elements.namedItem(name) as HTMLInputElement).value) || 0);
+    const hours = value("hours");
+    const budget = Math.round(hours * Number(form.dataset.perHour));
+    const payout = Math.round(hours * Math.round(value("rate") * 100));
+    out("budget", budget);
+    out("payout", payout);
+    out("left", budget - payout);
+    history.replaceState(null, "", `?${new URLSearchParams({ hours: String(hours), rate: String(value("rate")) })}`);
+  });
+  // Pressing Enter should not reload the page.
+  form.addEventListener("submit", (event) => event.preventDefault());
+</script>

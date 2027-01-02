@@ -1,0 +1,59 @@
+---
+import Panel from "../components/Panel.astro";
+import Layout from "../layouts/Layout.astro";
+
+const link = "underline underline-offset-4";
+---
+
+<Layout title="About · Moneta">
+  <div class="mx-auto grid max-w-3xl gap-4">
+    <div>
+      <h1 class="text-2xl font-semibold tracking-tight">How the numbers work</h1>
+      <p class="text-muted-foreground">
+        Moneta is named after the Roman goddess whose temple held the mint. It keeps totals for Hack Club's
+        “You Ship, We Ship” programs, so they are still there after a program ends.
+      </p>
+    </div>
+
+    <Panel title="Every money value has a label">
+      <ul class="space-y-1">
+        <li><strong>Actual</strong>: read from HCB transactions.</li>
+        <li><strong>Published</strong>: stated publicly by the program, for example an hourly rate.</li>
+        <li><strong>Estimate</strong>: worked out by us. Drawn hatched in charts.</li>
+      </ul>
+      <p class="mt-3 text-muted-foreground">
+        Budget = approved hours × $8.50. Paid to participants = approved hours × the advertised rate.
+        A dash means we do not have the value. Nothing is filled in.
+      </p>
+    </Panel>
+
+    <Panel title="What we leave out">
+      <p>
+        Moneta never tracks, looks up or ranks individual people, because many participants are minors.
+        It uses public sources only, and removes names from transaction descriptions.
+      </p>
+    </Panel>
+
+    <Panel title="Where the data comes from">
+      <p>
+        Real data is not connected yet: everything you see is a made-up sample. The plan is to load the program
+        list from the YSWS Catalog, ships and hours from Ships, and money from transparent HCB organizations.
+      </p>
+    </Panel>
+
+    <section id="data" class="scroll-mt-32">
+      <Panel title="Data and API">
+        <p class="flex flex-wrap gap-4">
+          <a class={link} href="/export/programs.csv">Download programs (CSV)</a>
+          <a class={link} href="/export/transactions.csv">Download transactions (CSV)</a>
+        </p>
+        <p class="mt-3 text-muted-foreground">The read-only API runs beside the website:</p>
+        <ul class="mt-1 font-mono text-xs">
+          <li>GET /programs</li>
+          <li>GET /programs/&lt;slug&gt;</li>
+          <li>GET /health</li>
+        </ul>
+      </Panel>
+    </section>
+  </div>
+</Layout>

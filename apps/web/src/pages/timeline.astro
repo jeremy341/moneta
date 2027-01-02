@@ -1,0 +1,78 @@
+---
+import { programEvents, programRows } from "@moneta/db";
+import Events from "../components/Events.astro";
+import Panel from "../components/Panel.astro";
+import Layout from "../layouts/Layout.astro";
+
+const [programs, events] = await Promise.all([programRows(), programEvents()]);
+
+const time = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+const dated = programs
+  .filter((p) => p.startsAt)
+  .map((p) => ({ ...p, from: time(p.startsAt!), to: time(p.endsAt ?? p.lastActivity ?? p.startsAt!) }))
+  .sort((a, b) => a.from - b.from);
+
+const first = new Date(Math.min(...dated.map((p) => p.from)));
+const start = Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1);
+const last = new Date(Math.max(...dated.map((p) => p.to), start));
+const end = Date.UTC(last.getUTCFullYear(), last.getUTCMonth() + 1, 1);
+const left = (at: number) => `${((at - start) / (end - start)) * 100}%`;
+
+const months: { at: number; name: string }[] = [];
+for (let at = start; dated.length && at < end; ) {
+  const date = new Date(at);
+  months.push({ at, name: date.toLocaleString("en-US", { month: "short", timeZone: "UTC" }) });
+  at = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+}
+---
+
+<Layout title="Timeline · Moneta" sample={programs.some((p) => p.sample)}>
+  <h1 class="text-2xl font-semibold tracking-tight">Timeline</h1>
+  <p class="mb-4 text-muted-foreground">When each program ran. A live program reaches to its latest data.</p>
+
+  {
+    dated.length === 0 ? (
+      <p class="text-muted-foreground">No dated programs yet.</p>
+    ) : (
+      <Panel>
+        <div class="overflow-x-auto">
+          <div class="min-w-[40rem]">
+            <div class="relative ml-40 h-5 text-xs text-muted-foreground">
+              {months.map((m) => <span class="absolute pl-1" style={`left: ${left(m.at)}`}>{m.name}</span>)}
+            </div>
+            <ul>
+              {dated.map((p) => (
+                <li class="flex items-center border-t">
+                  <a class="w-40 shrink-0 truncate py-3 pr-3 underline-offset-4 hover:underline" href={`/programs/${p.slug}`}>
+                    {p.name}
+                  </a>
+                  <div class="relative h-11 flex-1">
+                    {months.map((m) => <span class="absolute inset-y-0 border-l" style={`left: ${left(m.at)}`} />)}
+                    <span
+                      class:list={["absolute top-1/2 h-3 -translate-y-1/2 rounded-full", p.status === "live" ? "bg-gradient-to-r from-chart-1 to-chart-1/20" : "bg-chart-1"]}
+                      style={`left: ${left(p.from)}; width: calc(${left(p.to)} - ${left(p.from)})`}
+                      title={`${p.startsAt} to ${p.endsAt ?? "now"}`}
+                    />
+                    {events
+                      .filter((e) => e.slug === p.slug)
+                      .map((e) => (
+                        <span
+                          class="absolute top-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card bg-foreground"
+                          style={`left: ${left(e.startsAt.getTime())}`}
+                          title={`${e.title}, ${e.startsAt.toISOString().slice(0, 10)}`}
+                        />
+                      ))}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </Panel>
+    )
+  }
+
+  <Panel title="All events" class="mt-4">
+    <Events events={events} />
+  </Panel>
+</Layout>

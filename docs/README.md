@@ -8,6 +8,7 @@ Read in this order:
 4. `Moneta UI.md`: layout, colours, charts and reference repos
 5. `HCBScan features.md`: every HCBScan feature, read from its source
 6. `HCB Search features.md`: every HCB Search feature, read from its source (long, use the contents list)
+7. `Moneta analytics ideas.md`: what the data can answer, what is built, and what comes next
 
 Anything marked unverified must be checked before coding against it.
 The Slack links need a Hack Club Slack login. Their content is summarized in the features file.

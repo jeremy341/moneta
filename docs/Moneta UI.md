@@ -6,33 +6,35 @@ Decided 2 January 2027.
 
 **Vercel's look with HCB Search's open layout.** Built with shadcn/ui and Bklit charts. This replaced a ledger layout and then a gold dashboard the same day; both were rejected, the second for looking AI-made. Dark theme only for now.
 
+Later the same day: the second row of tabs was removed (too cluttered); HCB Search keeps one row of tabs, and HCBScan has none. A soft slate theme with panels was tried and dropped again: the look is pure black with hairlines and open numbers.
+
 - From Vercel: black page, thin borders, underline tabs in the header, breadcrumb, Geist font, segmented controls.
 - From HCB Search and HCBScan: large open numbers with their names beneath (no boxes), search on Ctrl K / ⌘K, transaction rows tinted green or red, a balance chart with money in and out below it.
 - Avoid: rows of identical stat boxes, a subtitle on every panel, decorative accent colours.
 
 | Page | What is on it |
 |---|---|
-| Home `/` | Dot lettering, big search with suggestions, totals, latest money movement, most shipped, latest events |
-| Programs `/programs` | All, Live, Ended, plus search |
-| Program `/programs/<slug>` | Own header tabs: Overview, Money, Activity, Transactions, Rates and shop, History |
-| Feed `/feed` | Every transaction, filtered by direction, program and category, 25 per page, CSV export |
-| Rankings `/rankings` | Best rate, Cost per hour, Cost per ship, Most ships, Most hours, Longest |
-| Compare `/compare` | Two programs side by side |
-| Shop `/shop` | The same item across programs, fewest hours marked |
-| Timeline `/timeline` | When each program ran, with events |
-| Stats `/stats` | Activity, Money, Programs (the earlier dashboard) |
-| Calculator `/calculator` | Budget and payout estimate for a planned program, with the closest programs |
-| About `/about` | Labels and formulas, what is left out, data sources, CSV and API |
+| Home `/` | Search, four starting points (a program, a person, a ship, what is doing well), the last 30 days, totals, biggest programs |
+| Programs `/programs` | Every program, search, sort |
+| Program `/programs/<slug>` | One row of tabs: Overview, Activity, Projects, Countries, People, Money, Transactions. Related views are folded under a tab |
+| Ships `/ships` | Search every ship, filter by program, country, year and hours, CSV export |
+| People `/people` | Who has shipped the most, by program or country, and a page for each person |
+| Countries `/countries` | Each country's ships, programs and top shippers |
+| Performance `/performance` | Every program over 7, 30, 90 or 365 days at a glance |
+| Rankings `/rankings` | Two tabs: People (everyone, by program, by country) and Programs, with a list to pick what to rank by |
+| More | Compare, Stats, Feed, Movement, Timeline, Calculator, Shop, Data sources, About |
+
+The header shows Programs to Rankings and puts the rest under More. Phones have one Menu with all of them. Ctrl K searches programs, countries, people and pages, and can send what you typed to the ship search.
 
 - Tabs and views are plain links (`?tab=`), so each one can be shared and loads only its own data.
 - Every money value keeps its label. The table with source and date is on the program's Money tab.
-- Totals and programs only. No pages, lists or rankings of people.
+- A person's page shows what follows from the ships Ships publishes for them (totals, ranks, months, kinds of project), and nothing else about them. No photos are loaded from other sites; each person gets a mark of dots.
 - shadcn components are rendered on the server and send no script. Only charts run in the browser.
 
 ## Logo and background
 
-- Logo: an M lit on a 5 × 5 grid of dots (`components/Logo.astro`, `public/favicon.svg`). Two other options were offered: an M made of chart bars, and a coin with an M.
-- Background: a grid of dots that moves away from the pointer and ripples on click. The homepage spells MONETA with the same dots. Code in `lib/dots.ts`, plain canvas, about 4 KB of script.
+- Logo: a coin made of dots with an M lit on it (`components/Logo.astro`, `public/favicon.svg`). Moneta means coin.
+- Background: a grid of dots that moves away from the pointer and ripples on click. Code in `lib/dots.ts`, plain canvas, about 4 KB of script.
 - It stops drawing when nothing moves. With reduced motion, dots change colour but do not move.
 
 ## Colours

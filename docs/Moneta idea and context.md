@@ -62,7 +62,7 @@ Information about YSWS programs is spread over Ships, HCB, the YSWS Catalog, pro
 | Sync in the background, precompute totals | Fast pages, and API limits are not hit by visitors |
 | Label actual / published / estimate | HQ funding, advertised rates and real spending are different numbers |
 | Money as integer cents | Avoids rounding errors |
-| Totals only, no people search | Many participants are minors |
+| Totals only, no people search (until 2 January 2027) | Many participants are minors. Replaced, see rule 1 |
 | Public sources only | Private or deleted material was not meant to be republished. Jeremy first suggested including deleted repos; the advice was to leave them out |
 | No borrowed API keys | It would get around the limits and could get the project blocked |
 
@@ -81,7 +81,7 @@ Information about YSWS programs is spread over Ships, HCB, the YSWS Catalog, pro
 HCBScan and HCB Search are organized around HCB organizations and transactions. Moneta is organized around **programs**, and joins money with output, rates and history.
 
 - From HCBScan: basic features as a reference.
-- From HCB Search: most features, **except people lookup**.
+- From HCB Search: most features, including people lookup since 2 January 2027 (see rule 1).
 - From skywatch and runway: budget logic.
 
 Moneta is its own code base. No HCBScan code is ported, which keeps the license choice open.
@@ -96,7 +96,7 @@ Astro + TypeScript (React only where needed), Hono, official MCP SDK, PostgreSQL
 
 ## Rules
 
-1. **Totals only.** Never track, look up or rank individual people. Many participants are minors.
+1. **People pages.** Changed by Jeremy on 2 January 2027: people can be searched and have a page. The page lists the ships Ships publishes for that person (project, program, hours, dates and links), their totals and their rank. Names are the ones Ships publishes: the GitHub name a program recorded and the display name. Participants connect their GitHub and Slack accounts to Ships and make their ships public, and many of them are minors. Changed by Jeremy on 2 January 2027: where a program's own site logs more time on a project than Ships has approved, the page also shows that logged time, marked as not approved. Changed by Jeremy on 2 January 2027: time in ships that Stardance shows as approved counts as approved hours, at most 10 hours a devlog, even where Ships holds less. The page says what Ships holds. No money next to a name, and no Slack ids, emails or transaction text. Pages are marked noindex.
 2. Organizers may only be shown by the name or handle they are publicly credited with.
 3. Remove personal names from transaction descriptions.
 4. Public sources only. No private or deleted repos.

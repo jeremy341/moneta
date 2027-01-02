@@ -11,9 +11,11 @@ interface Props {
   heading?: boolean;
   /** What the values are. Money unless said otherwise. */
   unit?: "usd" | "shippers";
+  /** Taller than usual where there are many names. */
+  tall?: boolean;
 }
 
-export function MoneyFlow({ nodes, links, heading = true, unit = "usd" }: Props) {
+export function MoneyFlow({ nodes, links, heading = true, unit = "usd", tall = false }: Props) {
   const show = unit === "usd" ? usd : (n: number) => `${count(n)} shippers`;
   // The chart refers to nodes by position, and its built-in value labels assume
   // another unit, so the amount goes into the node name.
@@ -42,7 +44,7 @@ export function MoneyFlow({ nodes, links, heading = true, unit = "usd" }: Props)
             <SankeyChart
               data={data}
               aspectRatio="auto"
-              className="h-80"
+              className={tall ? "h-[34rem]" : "h-80"}
               margin={{ top: 16, right: side, bottom: 16, left: side }}
               nodeWidth={10}
               nodePadding={22}

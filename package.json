@@ -16,7 +16,8 @@
     "api": "npm run dev -w @moneta/api",
     "collect": "npm run collect -w @moneta/collectors",
     "build": "npm run build -w @moneta/web",
-    "typecheck": "tsc -p tsconfig.json && npm run typecheck -w @moneta/web"
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck -w @moneta/web",
+    "test": "tsx --test \"packages/*/src/*.test.ts\" \"apps/*/src/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

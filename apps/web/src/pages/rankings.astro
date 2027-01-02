@@ -1,0 +1,67 @@
+---
+// Rankings are of programs only, never of people.
+import { programRows, type ProgramRow } from "@moneta/db";
+import BarList from "../components/BarList.astro";
+import Panel from "../components/Panel.astro";
+import Segmented from "../components/Segmented.astro";
+import Layout from "../layouts/Layout.astro";
+import { money, num } from "../lib/format";
+
+const views = [["rate", "Best rate"], ["cost", "Cost per hour"], ["perShip", "Cost per ship"], ["ships", "Most ships"], ["hours", "Most hours"], ["length", "Longest"]] as const;
+const asked = Astro.url.searchParams.get("tab");
+const view = views.find(([id]) => id === asked)?.[0] ?? "rate";
+
+const boards: Record<
+  typeof view,
+  { title: string; note: string; value: (p: ProgramRow) => number | null; text: (v: number) => string; lowest?: boolean }
+> = {
+  rate: { title: "Highest advertised rate", note: "Published", value: (p) => p.rateCents, text: (v) => `${money(v)}/h` },
+  cost: {
+    title: "Lowest cost per approved hour",
+    note: "Actual HCB spending ÷ approved hours",
+    value: (p) => p.costPerHourCents,
+    text: (v) => `${money(v)}/h`,
+    lowest: true,
+  },
+  perShip: {
+    title: "Lowest cost per ship",
+    note: "Actual HCB spending ÷ ships",
+    value: (p) => p.costPerShipCents,
+    text: (v) => money(v),
+    lowest: true,
+  },
+  length: {
+    title: "Longest running",
+    note: "Days from start to end, or to the latest data for a live program",
+    value: (p) => {
+      const end = p.endsAt ?? p.lastActivity;
+      return p.startsAt && end ? Math.round((Date.parse(end) - Date.parse(p.startsAt)) / 86_400_000) : null;
+    },
+    text: (v) => `${num(v)} days`,
+  },
+  ships: { title: "Most ships", note: "All time", value: (p) => p.ships, text: num },
+  hours: { title: "Most approved hours", note: "All time", value: (p) => p.hours, text: num },
+};
+
+const board = boards[view];
+const programs = await programRows();
+const ranked = programs
+  .filter((p) => board.value(p) !== null)
+  .sort((a, b) => (board.lowest ? 1 : -1) * (board.value(a)! - board.value(b)!));
+const missing = programs.length - ranked.length;
+---
+
+<Layout title="Rankings · Moneta" sample={programs.some((p) => p.sample)}>
+  <h1 class="mb-4 text-2xl font-semibold tracking-tight">Rankings</h1>
+  <Segmented options={views} active={view} />
+  <Panel title={board.title} note={board.note + (missing ? `. ${missing} without this number left out` : "")}>
+    <BarList
+      rows={ranked.map((p, i) => ({
+        name: `${i + 1}. ${p.name}`,
+        value: board.value(p),
+        text: board.text(board.value(p)!),
+        href: `/programs/${p.slug}`,
+      }))}
+    />
+  </Panel>
+</Layout>

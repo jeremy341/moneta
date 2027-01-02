@@ -1,0 +1,212 @@
+---
+import {
+  getProgram,
+  moneyByType,
+  programEvents,
+  rateHistory,
+  recentTransactions,
+  shop,
+  weeklyActivity,
+  weeklyMoney,
+} from "@moneta/db";
+import BarList from "../../components/BarList.astro";
+import Events from "../../components/Events.astro";
+import Panel from "../../components/Panel.astro";
+import Stats from "../../components/Stats.astro";
+import { MoneyTable, TransactionsTable } from "../../components/tables";
+import { ActivityChart } from "../../components/viz/activity-chart";
+import { MoneyChart } from "../../components/viz/money-chart";
+import { MoneyFlow } from "../../components/viz/money-flow";
+import { RateChart } from "../../components/viz/rate-chart";
+import Layout from "../../layouts/Layout.astro";
+import { dash, flow, money, num, total, typeName } from "../../lib/format";
+
+const program = await getProgram(Astro.params.slug!);
+if (!program) return new Response("Program not found", { status: 404 });
+
+const views = [
+  ["overview", "Overview"],
+  ["money", "Money"],
+  ["activity", "Activity"],
+  ["transactions", "Transactions"],
+  ["rates", "Rates and shop"],
+  ["history", "History"],
+] as const;
+const asked = Astro.url.searchParams.get("tab");
+const view = views.find(([id]) => id === asked)?.[0] ?? "overview";
+
+const { id, money: m, activity } = program;
+const weeks = view === "overview" || view === "activity" ? await weeklyActivity(id) : [];
+const flows = view === "money" ? await weeklyMoney(id) : [];
+const byType = await moneyByType(id);
+const transactions = view === "transactions" ? await recentTransactions(id) : [];
+const rates = view === "rates" ? await rateHistory(id) : [];
+const items = view === "rates" ? await shop(id) : [];
+const events = view === "history" || view === "overview" ? await programEvents(id) : [];
+
+// The rate chart runs to the program's end, or to its last week of data.
+const rateEnd = view === "rates" ? (program.endsAt ?? (await weeklyActivity(id)).at(-1)?.week) : null;
+const ratePoints = rates.flatMap((r) => (r.validFrom === null ? [] : [{ date: r.validFrom, cents: r.centsPerHour }]));
+if (ratePoints.length && rateEnd && rateEnd > ratePoints.at(-1)!.date) {
+  ratePoints.push({ ...ratePoints.at(-1)!, date: rateEnd });
+}
+
+const split =
+  m.budget && m.payout && m.remainder && m.remainder.cents >= 0
+    ? { payout: m.payout.cents, remainder: m.remainder.cents }
+    : null;
+
+const raised = total(byType.map((t) => t.in));
+const spending = byType.filter((t) => t.out > 0).sort((a, b) => b.out - a.out);
+
+const facts = [
+  program.status,
+  program.category,
+  program.tracker,
+  program.startsAt && `started ${program.startsAt}`,
+  program.endsAt && `ended ${program.endsAt}`,
+  program.teams === null ? null : `teams: ${program.teams ? "yes" : "no"}`,
+].filter(Boolean);
+---
+
+<Layout
+  title={`${program.name} · Moneta`}
+  sample={program.sample}
+  crumbs={[["Programs", "/programs"], [program.name]]}
+  tabs={views.map(([id, label]) => [label, `?tab=${id}`, id === view])}
+>
+  <h1 class="text-2xl font-semibold tracking-tight">{program.name}</h1>
+  <p class="mb-6 text-muted-foreground">{facts.join(" · ")}</p>
+
+  <Stats
+    items={[
+      { title: "Ships", value: num(activity.ships) },
+      { title: "Approved hours", value: num(activity.hours) },
+      { title: "Budget", value: money(m.budget?.cents ?? null), label: "estimate" },
+      { title: "Raised on HCB", value: money(raised), label: raised === null ? undefined : "actual" },
+      {
+        title: "Spent on HCB",
+        value: money(m.actualSpend?.cents ?? null),
+        label: m.actualSpend ? "actual" : undefined,
+        note: m.actualSpend ? undefined : "no transparent org",
+      },
+    ]}
+  />
+
+  {
+    view === "overview" && (
+      <div class="grid gap-4 lg:grid-cols-2">
+        <Panel class="lg:col-span-2">
+          <ActivityChart client:visible weeks={weeks} measures={["ships", "hours", "shippers"]} />
+        </Panel>
+        <Panel title="Spending by category" note="Actual">
+          {spending.length ? (
+            <BarList rows={spending.map((t) => ({ name: typeName(t.type), value: t.out, text: money(t.out) }))} />
+          ) : (
+            <p class="text-muted-foreground">No HCB data.</p>
+          )}
+        </Panel>
+        <Panel title="Events">
+          <Events events={events.map((e) => ({ title: e.title, startsAt: e.startsAt }))} />
+        </Panel>
+        <Panel title="Budget split" note="Estimate, so hatched" class="lg:col-span-2">
+          {split ? (
+            <>
+              <div class="flex h-6 gap-0.5">
+                <div class="hatch-estimate rounded" style={`flex: ${split.payout}`} />
+                <div class="hatch-neutral rounded" style={`flex: ${split.remainder}`} />
+              </div>
+              <p class="mt-2 flex flex-wrap gap-x-6 text-muted-foreground">
+                <span>Participants {money(split.payout)} (blue)</span>
+                <span>Everything else {money(split.remainder)} (grey)</span>
+              </p>
+            </>
+          ) : (
+            <p class="text-muted-foreground">Needs approved hours and a rate.</p>
+          )}
+        </Panel>
+      </div>
+    )
+  }
+
+  {
+    view === "money" && (
+      <div class="grid gap-4">
+        <Panel>
+          <MoneyChart client:visible weeks={flows} />
+        </Panel>
+        <Panel>
+          <MoneyFlow client:visible {...flow(byType, program.name)} />
+        </Panel>
+        <Panel title="All figures" note="Each with its label, source and date">
+          <MoneyTable
+            rows={[
+              ["Budget (approved hours × $8.50)", m.budget],
+              ["Paid to participants", m.payout],
+              ["Remainder", m.remainder],
+              ["Advertised rate", m.advertisedRate, "/h"],
+              ["HCB spending", m.actualSpend],
+            ]}
+          />
+        </Panel>
+      </div>
+    )
+  }
+
+  {
+    view === "activity" && (
+      <Panel>
+        <ActivityChart client:visible weeks={weeks} measures={["ships", "hours", "shippers"]} />
+      </Panel>
+    )
+  }
+
+  {
+    view === "transactions" && (
+      <Panel title="Recent transactions" note="Newest 50 matched to this program. No names of cardholders or recipients">
+        {transactions.length === 0 ? (
+          <p class="text-muted-foreground">No HCB data.</p>
+        ) : (
+          <TransactionsTable transactions={transactions} />
+        )}
+      </Panel>
+    )
+  }
+
+  {
+    view === "rates" && (
+      <div class="grid gap-4 lg:grid-cols-2">
+        <Panel>
+          <RateChart client:visible points={ratePoints} />
+        </Panel>
+        <Panel title="Shop" note="Dollar values are estimates at the latest rate">
+          {items.length === 0 ? (
+            <p class="text-muted-foreground">No shop items yet.</p>
+          ) : (
+            <ul>
+              {items.map((item) => (
+                <li class="flex justify-between gap-3 border-b py-2 tabular-nums last:border-0">
+                  <span>{item.name}</span>
+                  <span>
+                    {item.price} {item.currency}
+                    <span class="ml-3 text-muted-foreground">
+                      {item.currency === "hours" && m.advertisedRate ? money(Math.round(item.price * m.advertisedRate.cents)) : dash}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      </div>
+    )
+  }
+
+  {
+    view === "history" && (
+      <Panel title="History">
+        <Events events={events.map((e) => ({ title: e.title, startsAt: e.startsAt }))} />
+      </Panel>
+    )
+  }
+</Layout>

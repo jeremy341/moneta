@@ -1,0 +1,70 @@
+---
+import { getProgram, programRows, weeklyActivity } from "@moneta/db";
+import { Button } from "@/components/ui/button";
+import BarList from "../components/BarList.astro";
+import Panel from "../components/Panel.astro";
+import { CompareTable } from "../components/tables";
+import { CompareChart } from "../components/viz/compare-chart";
+import Layout from "../layouts/Layout.astro";
+import { dash, money, num } from "../lib/format";
+
+const programs = await programRows();
+const pick = (key: string, fallback: number) =>
+  programs.find((p) => p.slug === Astro.url.searchParams.get(key)) ?? programs[fallback];
+const chosen = [pick("a", 0), pick("b", 1)].filter((p) => p !== undefined);
+
+const series = await Promise.all(
+  chosen.map(async (p) => weeklyActivity((await getProgram(p.slug))!.id)),
+);
+const names = chosen.map((p) => p.name);
+
+const facts: [string, (p: (typeof programs)[number]) => string][] = [
+  ["Status", (p) => p.status ?? dash],
+  ["Category", (p) => p.category ?? dash],
+  ["Ships", (p) => num(p.ships)],
+  ["Approved hours", (p) => num(p.hours)],
+  ["Rate (published)", (p) => (p.rateCents === null ? dash : `${money(p.rateCents)}/h`)],
+  ["Budget (estimate)", (p) => money(p.budgetCents)],
+  ["HCB spending (actual)", (p) => money(p.spendCents)],
+  ["Cost per approved hour", (p) => money(p.costPerHourCents)],
+];
+---
+
+<Layout title="Compare · Moneta" sample={programs.some((p) => p.sample)}>
+  <h1 class="mb-4 text-2xl font-semibold tracking-tight">Compare</h1>
+
+  <form class="mb-6 flex flex-wrap items-center gap-2">
+    {
+      ["a", "b"].map((key, i) => (
+        <select name={key} aria-label={`Program ${i + 1}`} class="h-8 rounded-lg border border-input bg-background px-2.5">
+          {programs.map((p) => (
+            <option value={p.slug} selected={p.slug === chosen[i]?.slug}>{p.name}</option>
+          ))}
+        </select>
+      ))
+    }
+    <Button type="submit">Compare</Button>
+  </form>
+
+  {
+    chosen.length === 2 && (
+      <div class="grid gap-4 lg:grid-cols-2">
+        <Panel class="lg:col-span-2">
+          <CompareTable programs={chosen} rows={facts.map(([name, value]) => ({ name, values: chosen.map(value) }))} />
+        </Panel>
+        <Panel class="lg:col-span-2">
+          <CompareChart client:visible title="Ships" names={names} values={series.map((s) => s.map((w) => w.ships))} />
+        </Panel>
+        <Panel class="lg:col-span-2">
+          <CompareChart client:visible title="Approved hours" names={names} values={series.map((s) => s.map((w) => w.hours))} />
+        </Panel>
+        <Panel title="Budget" note="Estimate">
+          <BarList rows={chosen.map((p) => ({ name: p.name, value: p.budgetCents, text: money(p.budgetCents), estimate: true }))} />
+        </Panel>
+        <Panel title="HCB spending" note="Actual">
+          <BarList rows={chosen.map((p) => ({ name: p.name, value: p.spendCents, text: money(p.spendCents) }))} />
+        </Panel>
+      </div>
+    )
+  }
+</Layout>

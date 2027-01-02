@@ -1,0 +1,33 @@
+---
+import { programRows } from "@moneta/db";
+import Panel from "../../components/Panel.astro";
+import Segmented from "../../components/Segmented.astro";
+import { ProgramsTable } from "../../components/tables";
+import Layout from "../../layouts/Layout.astro";
+
+const search = Astro.url.searchParams.get("q")?.trim() ?? "";
+const status = Astro.url.searchParams.get("status") ?? "";
+const all = await programRows(search);
+const programs = status ? all.filter((p) => p.status === status) : all;
+const filters = [["", "All"], ["live", "Live"], ["ended", "Ended"]] as const;
+const link = (value: string) => `?${new URLSearchParams({ ...(search && { q: search }), ...(value && { status: value }) })}`;
+---
+
+<Layout title="Programs · Moneta" sample={programs.some((p) => p.sample)}>
+  <h1 class="text-2xl font-semibold tracking-tight">Programs</h1>
+  <p class="mb-4 text-muted-foreground">
+    {programs.length} {programs.length === 1 ? "program" : "programs"}{search && ` matching “${search}”`}
+  </p>
+
+  <Segmented options={filters} active={status} href={link} />
+
+  {
+    programs.length === 0 ? (
+      <p class="text-muted-foreground">No programs found.</p>
+    ) : (
+      <Panel>
+        <ProgramsTable programs={programs} />
+      </Panel>
+    )
+  }
+</Layout>

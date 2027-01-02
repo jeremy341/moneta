@@ -155,7 +155,7 @@ export async function importShips() {
   }>("/programs");
   const names = new Map(list.data.map((p) => [p.id, p]));
   const official = await shipsJson<{
-    data: { totals: { shippers: number }; countries: { code: string | null; shippers: number }[] };
+    data: { totals: { ships: number; hours: number; shippers: number }; countries: { code: string | null; shippers: number }[] };
   }>("/stats");
   const countryShippers = new Map(official.data.countries.map((c) => [c.code ?? "??", c.shippers]));
 
@@ -200,6 +200,8 @@ export async function importShips() {
 
   const { records, from } = await allShips<Ship>();
   checkSize(records.length, (await getMeta<{ rows: number }>("source:ships"))?.rows);
+  // What was read, before anything is changed, to hold against Ships' own totals.
+  const readHours = round(records.reduce((sum, ship) => sum + (ship.hours ?? 0), 0));
   // Before anything is added up, so every total agrees.
   const raised = await addStardance(records);
 
@@ -559,7 +561,13 @@ export async function importShips() {
     await saveMeta(tx, "cohorts", cohortRows);
     await saveMeta(tx, "topicsByMonth", Object.fromEntries([...monthTopics].map(([m, row]) => [m, Object.fromEntries(row)])));
     await saveMeta(tx, "ships:timelines", timelines);
-    await saveMeta(tx, "source:ships", { url: from, rows: all.ships, raisedFromStardance: raised });
+    await saveMeta(tx, "source:ships", {
+      url: from,
+      rows: all.ships,
+      raisedFromStardance: raised,
+      // Ships counts its totals after each sync, so a small gap can be timing.
+      check: { ships: records.length, hours: readHours, theirShips: official.data.totals.ships, theirHours: official.data.totals.hours },
+    });
   });
 
   return `${all.ships} ships, ${program.size} programs, ${countryTotal.size} countries, author recorded on ${named}, ${raised} raised from Stardance, ${asked} timelines asked for`;

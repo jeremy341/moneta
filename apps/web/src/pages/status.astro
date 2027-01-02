@@ -12,6 +12,8 @@ const names: Record<string, [name: string, what: string]> = {
   fines: ["Fines, via Ships", "fines charged to programs"],
   events: ["Hack Club Events", "event titles and times"],
 };
+// What the last Ships import read, next to the totals Ships itself publishes.
+const check = (sources.find((s) => s.source === "ships") as { check?: { ships: number; hours: number; theirShips: number; theirHours: number } } | undefined)?.check;
 const have = (pick: (p: (typeof programs)[number]) => unknown) => programs.filter((p) => pick(p) !== null).length;
 const coverage = [
   ["Approved ships", have((p) => p.ships)],
@@ -51,6 +53,29 @@ const coverage = [
       </table>
     </div>
   </Section>
+
+  {check && (
+    <Section title="Checked against Ships" note="The last import next to the totals Ships publishes. Ships counts its own after each update, so a small gap can be timing.">
+      <table class="w-full max-w-xl tabular-nums">
+        <thead class="text-xs text-muted-foreground">
+          <tr class="border-b">
+            <th class="py-2 text-left font-normal">Total</th>
+            <th class="px-3 py-2 text-right font-normal">Read here</th>
+            <th class="py-2 pl-3 text-right font-normal">Ships says</th>
+          </tr>
+        </thead>
+        <tbody>
+          {([["Ships", check.ships, check.theirShips], ["Approved hours", check.hours, check.theirHours]] as const).map(([name, read, theirs]) => (
+            <tr class="border-b border-border/60">
+              <td class="py-2">{name}</td>
+              <td class="px-3 py-2 text-right">{num(read)}</td>
+              <td class="py-2 pl-3 text-right">{num(theirs)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Section>
+  )}
 
   <Section title="Coverage" note={`Out of ${counts.programs} programs. A source that misses a program leaves a dash, not a zero.`}>
     <ul>

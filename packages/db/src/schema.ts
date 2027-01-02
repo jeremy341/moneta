@@ -88,6 +88,8 @@ export interface OrgInfo {
   frozen: boolean;
   website: string | null;
   donationLink: string | null;
+  /** When the ledger was last read, and how many of its lines were still pending then. */
+  read?: { at: string; pending: number };
 }
 
 const programId = () => integer("program_id").references(() => programs.id, { onDelete: "cascade" });

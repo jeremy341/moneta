@@ -1,0 +1,144 @@
+---
+// The API reference, built by Scalar from /api/v1/openapi.json, the same library the Ships docs use.
+// It has its own page without the site's styles, which would clash with Scalar's.
+import "@fontsource-variable/geist";
+
+const links = [
+  ["Programs", "/programs"],
+  ["Ships", "/ships"],
+  ["People", "/people"],
+  ["Data sources", "/status"],
+  ["GitHub", "https://github.com/jeremy341/moneta"],
+] as const;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>API | Moneta</title>
+  </head>
+  <body>
+    <header class="docs-bar">
+      <a href="/" class="home"><img src="/favicon.svg" alt="" width="24" height="24" /> moneta</a>
+      <nav aria-label="Main">
+        {links.map(([label, href]) => <a href={href}>{label}</a>)}
+      </nav>
+    </header>
+    <div id="api-docs"></div>
+    <noscript><p style="padding: 1rem">The reference needs JavaScript. The same description is at <a href="/api/v1/openapi.json">/api/v1/openapi.json</a>.</p></noscript>
+  </body>
+</html>
+
+<script>
+  import { createApiReference } from "@scalar/api-reference";
+  import "@scalar/api-reference/style.css";
+
+  createApiReference("#api-docs", {
+    url: "/api/v1/openapi.json",
+    servers: [{ url: `${location.origin}/api/v1` }],
+    theme: "none",
+    forceDarkModeState: "dark",
+    hideDarkModeToggle: true,
+    withDefaultFonts: false,
+    defaultHttpClient: { targetKey: "shell", clientKey: "curl" },
+    orderSchemaPropertiesBy: "preserve",
+    hideModels: true,
+    hideClientButton: true,
+    showDeveloperTools: "never",
+    // Nothing here is sent anywhere but our own API.
+    telemetry: false,
+    agent: { disabled: true },
+    mcp: { disabled: true },
+  });
+</script>
+
+<style is:global>
+  :root {
+    color-scheme: dark;
+    --scalar-custom-header-height: 3.5rem;
+  }
+
+  body {
+    margin: 0;
+    background: #000;
+    color: #ededed;
+    font-family: "Geist Variable", system-ui, sans-serif;
+  }
+
+  /* The site's colours, for Scalar. */
+  .dark-mode {
+    --scalar-font: "Geist Variable", system-ui, sans-serif;
+    --scalar-font-code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --scalar-background-1: #000;
+    --scalar-background-2: #0a0a0a;
+    --scalar-background-3: #1a1a1a;
+    --scalar-background-accent: #52a8ff1f;
+    --scalar-color-1: #ededed;
+    --scalar-color-2: #b5b5b5;
+    --scalar-color-3: #8f8f8f;
+    --scalar-color-accent: #52a8ff;
+    --scalar-border-color: #222;
+    --scalar-button-1: #ededed;
+    --scalar-button-1-color: #000;
+    --scalar-button-1-hover: #fff;
+    --scalar-color-green: #4ac26b;
+    --scalar-color-red: #f75f63;
+    --scalar-color-blue: #52a8ff;
+  }
+
+  .docs-bar {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem;
+    height: 3.5rem;
+    /* Room on the right for the close button of Scalar's test window. */
+    padding: 0 3.5rem 0 1rem;
+    border-bottom: 1px solid #222;
+    background: #000;
+    font-size: 0.875rem;
+  }
+
+  .docs-bar a {
+    color: #8f8f8f;
+    text-decoration: none;
+  }
+
+  .docs-bar a:hover {
+    color: #ededed;
+  }
+
+  .docs-bar .home {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: #ededed;
+    font-size: 1rem;
+    font-weight: 600;
+  }
+
+  .docs-bar nav {
+    display: flex;
+    gap: 1.25rem;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  /* On a phone, only the three main pages. */
+  @media (max-width: 30rem) {
+    .docs-bar {
+      padding-right: 1rem;
+    }
+
+    .docs-bar nav a:nth-child(n + 4) {
+      display: none;
+    }
+  }
+</style>

@@ -26,7 +26,7 @@ npm run db:up     # PostgreSQL on 127.0.0.1:5433
 npm run db:push   # create the tables
 npm run collect   # load data from Ships, the YSWS Catalog, Events and HCB
 npm run dev       # website on http://localhost:4321
-npm run api       # API on http://localhost:3000
+npm run api       # the API on its own, at http://localhost:3000/api/v1. The site serves it too, with docs at /api
 ```
 
 | Folder | What is in it |

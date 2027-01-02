@@ -61,7 +61,7 @@ export async function getProgram(slug: string) {
   const budget: MoneyValue | null =
     hours === null
       ? null
-      : { cents: budgetCents(hours), label: "estimate", asOf: activity!.asOf, source: "Ships hours Ã— $8.50" };
+      : { cents: budgetCents(hours), label: "estimate", asOf: activity!.asOf, source: "Ships hours × $8.50" };
 
   const payout: MoneyValue | null =
     hours === null || !rate
@@ -70,12 +70,12 @@ export async function getProgram(slug: string) {
           cents: payoutCents(hours, rate.centsPerHour),
           label: "estimate",
           asOf: activity!.asOf,
-          source: "Ships hours Ã— advertised rate",
+          source: "Ships hours × advertised rate",
         };
 
   const remainder: MoneyValue | null =
     budget && payout
-      ? { cents: budget.cents - payout.cents, label: "estimate", asOf: budget.asOf, source: "budget âˆ’ payout" }
+      ? { cents: budget.cents - payout.cents, label: "estimate", asOf: budget.asOf, source: "budget − payout" }
       : null;
 
   const advertisedRate: MoneyValue | null = rate

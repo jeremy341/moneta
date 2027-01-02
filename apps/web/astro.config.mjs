@@ -18,6 +18,6 @@ export default defineConfig({
   integrations: [react()],
   vite: {
     plugins: [tailwindcss()],
-    ssr: { noExternal: ["@moneta/db"] },
+    ssr: { noExternal: ["@moneta/db", "@moneta/api"] },
   },
 });

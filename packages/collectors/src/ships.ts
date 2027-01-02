@@ -7,7 +7,7 @@
 import { db, getMeta, repoKey, schema } from "@moneta/db";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { buildPeople, type Slim } from "./people.ts";
-import { allShips, checkSize, shipsJson } from "./ships-api.ts";
+import { allShips, checkSize, shipperTimelines, shipsJson, type Timeline } from "./ships-api.ts";
 import { insertAll, saveMeta } from "./util.ts";
 
 /** Overlaps and flows smaller than this are dropped, so no total points at a few people. */
@@ -389,13 +389,13 @@ export async function importShips() {
   }
 
   // The API counts shippers per program and month properly, so take those from it.
-  let read = 0;
-  for (const id of program.keys()) {
-    const series = await shipsJson<{ data: { period: string; shippers: number }[] }>(
-      `/stats/timeseries?interval=month&program=${encodeURIComponent(id)}`,
-    );
-    for (const row of series.data) monthOf(detailFor(id), row.period.slice(0, 10)).shippers = row.shippers;
-    if (++read % 100 === 0) console.log(`  ships: ${read}/${program.size} program timelines`);
+  const byProgram = new Map<string, Ship[]>();
+  for (const ship of records) {
+    if (ship.program) (byProgram.get(ship.program.id) ?? byProgram.set(ship.program.id, []).get(ship.program.id)!).push(ship);
+  }
+  const { timelines, asked } = await shipperTimelines(byProgram, (await getMeta<Record<string, Timeline>>("ships:timelines")) ?? {});
+  for (const [id, timeline] of Object.entries(timelines)) {
+    for (const [m, shippers] of Object.entries(timeline.months)) monthOf(detailFor(id), m).shippers = shippers;
   }
 
   // Pairs of programs that share people, and the step from a first program to a second one.
@@ -558,8 +558,9 @@ export async function importShips() {
     await saveMeta(tx, "shipperCoverage", { named, ships: all.ships });
     await saveMeta(tx, "cohorts", cohortRows);
     await saveMeta(tx, "topicsByMonth", Object.fromEntries([...monthTopics].map(([m, row]) => [m, Object.fromEntries(row)])));
+    await saveMeta(tx, "ships:timelines", timelines);
     await saveMeta(tx, "source:ships", { url: from, rows: all.ships, raisedFromStardance: raised });
   });
 
-  return `${all.ships} ships, ${program.size} programs, ${countryTotal.size} countries, author recorded on ${named}, ${raised} raised from Stardance`;
+  return `${all.ships} ships, ${program.size} programs, ${countryTotal.size} countries, author recorded on ${named}, ${raised} raised from Stardance, ${asked} timelines asked for`;
 }

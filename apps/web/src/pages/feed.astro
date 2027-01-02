@@ -1,0 +1,69 @@
+---
+import { feed, feedCount, programRows, transactionTypes, type FeedFilter } from "@moneta/db";
+import Panel from "../components/Panel.astro";
+import Segmented from "../components/Segmented.astro";
+import { TransactionsTable } from "../components/tables";
+import Layout from "../layouts/Layout.astro";
+import { typeName } from "../lib/format";
+
+const PER_PAGE = 25;
+const params = Astro.url.searchParams;
+const asked = params.get("direction");
+const filter: FeedFilter = {
+  direction: asked === "in" || asked === "out" ? asked : undefined,
+  type: params.get("type") || undefined,
+  program: params.get("program") || undefined,
+};
+
+const [count, types, programs] = await Promise.all([feedCount(filter), transactionTypes(), programRows()]);
+const pages = Math.max(1, Math.ceil(count / PER_PAGE));
+const page = Math.min(pages, Math.max(1, Math.trunc(Number(params.get("page"))) || 1));
+const rows = await feed(filter, PER_PAGE, (page - 1) * PER_PAGE);
+
+const address = (change: Record<string, string>) => {
+  const next = new URLSearchParams({ ...filter, ...change } as Record<string, string>);
+  for (const [key, value] of [...next]) if (!value || value === "undefined") next.delete(key);
+  return `?${next}`;
+};
+const select = "h-8 rounded-lg border border-input bg-background px-2.5";
+---
+
+<Layout title="Feed · Moneta" sample={programs.some((p) => p.sample)}>
+  <h1 class="text-2xl font-semibold tracking-tight">Feed</h1>
+  <p class="mb-4 text-muted-foreground">Every matched HCB transaction, newest first. {count} shown by these filters.</p>
+
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <Segmented
+      options={[["", "All"], ["in", "Money in"], ["out", "Money out"]]}
+      active={filter.direction ?? ""}
+      href={(direction) => address({ direction, page: "" })}
+    />
+    <form class="mb-4 flex flex-wrap items-center gap-2">
+      {filter.direction && <input type="hidden" name="direction" value={filter.direction} />}
+      <select name="program" aria-label="Program" class={select}>
+        <option value="">All programs</option>
+        {programs.map((p) => <option value={p.slug} selected={p.slug === filter.program}>{p.name}</option>)}
+      </select>
+      <select name="type" aria-label="Category" class={select}>
+        <option value="">All categories</option>
+        {types.map((t) => <option value={t} selected={t === filter.type}>{typeName(t)}</option>)}
+      </select>
+      <button class="h-8 cursor-pointer rounded-lg bg-primary px-3 font-medium text-primary-foreground">Apply</button>
+      <a class="h-8 rounded-lg border px-3 leading-8" href={`/export/transactions.csv${address({})}`}>Export CSV</a>
+    </form>
+  </div>
+
+  <Panel>
+    {rows.length ? <TransactionsTable transactions={rows} /> : <p class="text-muted-foreground">Nothing matches.</p>}
+  </Panel>
+
+  {
+    pages > 1 && (
+      <nav class="mt-4 flex items-center justify-between text-muted-foreground" aria-label="Pages">
+        {page > 1 ? <a class="hover:text-foreground" href={address({ page: String(page - 1) })}>← Newer</a> : <span />}
+        <span>Page {page} of {pages}</span>
+        {page < pages ? <a class="hover:text-foreground" href={address({ page: String(page + 1) })}>Older →</a> : <span />}
+      </nav>
+    )
+  }
+</Layout>

@@ -1,0 +1,67 @@
+---
+import { feed, programEvents, programRows, siteCounts } from "@moneta/db";
+import BarList from "../components/BarList.astro";
+import Events from "../components/Events.astro";
+import HeroSearch from "../components/HeroSearch.astro";
+import Panel from "../components/Panel.astro";
+import Stats from "../components/Stats.astro";
+import { TransactionsTable } from "../components/tables";
+import Layout from "../layouts/Layout.astro";
+import { money, num, total } from "../lib/format";
+
+const [programs, latest, events, counts] = await Promise.all([programRows(), feed({}, 10), programEvents(), siteCounts()]);
+const byShips = programs.filter((p) => p.ships !== null).sort((a, b) => b.ships! - a.ships!);
+const asOf = (date: string | null) => (date ? `as of ${date}` : undefined);
+const link = "text-foreground underline underline-offset-4";
+---
+
+<Layout title="Moneta remembers every dollar" sample={programs.some((p) => p.sample)} ownSearch>
+  <section class="pt-2 pb-14 text-center">
+    <h1 class="sr-only">Moneta</h1>
+    <canvas id="wordmark" class="mx-auto -my-3 h-32 w-full max-w-2xl sm:-my-6 sm:h-60" aria-hidden="true"></canvas>
+    <p class="mt-2 mb-7 text-xl tracking-tight text-muted-foreground sm:text-2xl">
+      Remembers <span class="text-foreground">every dollar</span> of every Hack Club YSWS.
+    </p>
+    <HeroSearch programs={programs} />
+    <p class="mt-4 text-muted-foreground">
+      Try <a class={link} href="/programs?q=sample">sample</a>, browse <a class={link} href="/programs">all programs</a>{" "}
+      or <a class={link} href="/feed">every transaction</a>.
+    </p>
+  </section>
+
+  <div class="flex justify-center border-t pt-8">
+    <Stats
+      items={[
+        { title: "Programs", value: num(programs.length), note: `${programs.filter((p) => p.status === "live").length} live` },
+        { title: "Ships", value: num(total(programs.map((p) => p.ships))), note: asOf(counts.activityAsOf) },
+        { title: "Approved hours", value: num(total(programs.map((p) => p.hours))), note: asOf(counts.activityAsOf) },
+        { title: "Budget", value: money(total(programs.map((p) => p.budgetCents))), label: "estimate", note: asOf(counts.activityAsOf) },
+        { title: "Spent on HCB", value: money(total(programs.map((p) => p.spendCents))), label: "actual", note: asOf(counts.moneyAsOf) },
+      ]}
+    />
+  </div>
+
+  <div class="grid gap-4 lg:grid-cols-3">
+    <Panel class="lg:col-span-2">
+      <div class="mb-3 flex items-baseline justify-between">
+        <h2 class="font-medium">Latest money movement</h2>
+        <a class="text-xs text-muted-foreground hover:text-foreground" href="/feed">Full feed →</a>
+      </div>
+      {latest.length ? <TransactionsTable transactions={latest} /> : <p class="text-muted-foreground">No HCB data.</p>}
+    </Panel>
+    <div class="grid content-start gap-4">
+      <Panel title="Most shipped">
+        <BarList rows={byShips.slice(0, 5).map((p) => ({ name: p.name, value: p.ships, text: num(p.ships), href: `/programs/${p.slug}` }))} />
+      </Panel>
+      <Panel title="Latest events">
+        <Events events={events.slice(0, 5)} />
+      </Panel>
+    </div>
+  </div>
+</Layout>
+
+<script>
+  import { dotField, word } from "../lib/dots";
+
+  dotField(document.getElementById("wordmark") as HTMLCanvasElement, { layout: word("MONETA"), reach: 90, push: 22 });
+</script>

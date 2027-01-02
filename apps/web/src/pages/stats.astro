@@ -1,0 +1,102 @@
+---
+import { moneyByType, programEvents, programRows, weeklyActivity, weeklyMoney } from "@moneta/db";
+import BarList from "../components/BarList.astro";
+import Events from "../components/Events.astro";
+import Panel from "../components/Panel.astro";
+import Segmented from "../components/Segmented.astro";
+import Stats from "../components/Stats.astro";
+import { ActivityChart } from "../components/viz/activity-chart";
+import { MoneyChart } from "../components/viz/money-chart";
+import { MoneyFlow } from "../components/viz/money-flow";
+import Layout from "../layouts/Layout.astro";
+import { flow, money, num, total } from "../lib/format";
+
+const views = [["activity", "Activity"], ["money", "Money"], ["programs", "Programs"]] as const;
+const asked = Astro.url.searchParams.get("tab");
+const view = views.find(([id]) => id === asked)?.[0] ?? "activity";
+
+const programs = await programRows();
+const activity = view === "activity" ? await weeklyActivity() : [];
+const events = view === "activity" ? await programEvents() : [];
+const weeks = view === "money" ? await weeklyMoney() : [];
+const byType = view === "money" ? await moneyByType() : [];
+
+const href = (slug: string) => `/programs/${slug}`;
+const live = programs.filter((p) => p.status === "live").length;
+const withHcb = programs.filter((p) => p.spendCents !== null).length;
+const countBy = (key: (p: (typeof programs)[number]) => string | null) =>
+  Object.entries(Object.groupBy(programs, (p) => key(p) ?? "unknown"))
+    .map(([name, list]) => ({ name, value: list!.length, text: String(list!.length) }))
+    .sort((a, b) => b.value - a.value);
+---
+
+<Layout title="Stats · Moneta" sample={programs.some((p) => p.sample)}>
+  <h1 class="mb-6 text-2xl font-semibold tracking-tight">Stats</h1>
+  <Stats
+    items={[
+      { title: "Programs", value: num(programs.length), note: `${live} live` },
+      { title: "Ships", value: num(total(programs.map((p) => p.ships))) },
+      { title: "Approved hours", value: num(total(programs.map((p) => p.hours))) },
+      { title: "Budget", value: money(total(programs.map((p) => p.budgetCents))), label: "estimate" },
+      {
+        title: "HCB spending",
+        value: money(total(programs.map((p) => p.spendCents))),
+        label: "actual",
+        note: `${withHcb} of ${programs.length} programs`,
+      },
+    ]}
+  />
+
+  <Segmented options={views} active={view} />
+
+  {
+    view === "activity" && (
+      <div class="grid gap-4">
+        <Panel>
+          <ActivityChart client:visible weeks={activity} measures={["ships", "hours"]} />
+        </Panel>
+        <Panel title="Latest events">
+          <Events events={events.slice(0, 8)} />
+        </Panel>
+      </div>
+    )
+  }
+
+  {
+    view === "money" && (
+      <div class="grid gap-4 lg:grid-cols-2">
+        <Panel class="lg:col-span-2">
+          <MoneyChart client:visible weeks={weeks} />
+        </Panel>
+        <Panel class="lg:col-span-2">
+          <MoneyFlow client:visible {...flow(byType, "Programs")} />
+        </Panel>
+        <Panel title="Budget" note="Approved hours × $8.50, estimate">
+          <BarList rows={programs.map((p) => ({ name: p.name, value: p.budgetCents, text: money(p.budgetCents), href: href(p.slug), estimate: true }))} />
+        </Panel>
+        <Panel title="HCB spending" note="Actual. A dash means no transparent org">
+          <BarList rows={programs.map((p) => ({ name: p.name, value: p.spendCents, text: money(p.spendCents), href: href(p.slug) }))} />
+        </Panel>
+      </div>
+    )
+  }
+
+  {
+    view === "programs" && (
+      <div class="grid gap-4 lg:grid-cols-2">
+        <Panel title="Ships by program">
+          <BarList rows={programs.map((p) => ({ name: p.name, value: p.ships, text: num(p.ships), href: href(p.slug) }))} />
+        </Panel>
+        <Panel title="Approved hours by program">
+          <BarList rows={programs.map((p) => ({ name: p.name, value: p.hours, text: num(p.hours), href: href(p.slug) }))} />
+        </Panel>
+        <Panel title="Programs by category">
+          <BarList rows={countBy((p) => p.category)} />
+        </Panel>
+        <Panel title="Programs by time tracker">
+          <BarList rows={countBy((p) => p.tracker)} />
+        </Panel>
+      </div>
+    )
+  }
+</Layout>

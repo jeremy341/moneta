@@ -5,7 +5,8 @@ import { request } from "./http.ts";
 import { insertAll, normalise, saveMeta } from "./util.ts";
 
 const API = "https://hcb.hackclub.com/api/v3";
-const GAP = 250;
+// HCB allows 1,000 requests in 5 minutes from one address. This keeps under 900.
+const GAP = 350;
 
 interface Org {
   id: string;

@@ -1,6 +1,7 @@
 ---
 // The full board. Everything it shows is in the address, so it works without client JavaScript.
 import { BOARD_SORTS, boardOptions, boardProgram, listCoverage, MIN_GROUP, peopleBoard, type BoardSort } from "@moneta/db";
+import PersonName from "../../components/PersonName.astro";
 import Section from "../../components/Section.astro";
 import Tabs from "../../components/Tabs.astro";
 import Layout from "../../layouts/Layout.astro";
@@ -143,10 +144,7 @@ const field = "h-10 w-full min-w-0 rounded-lg border border-input bg-background 
                     <tr class="border-b border-border/60 hover:bg-white/[0.03]">
                       <td class="py-2 pr-1 text-muted-foreground">{r.rank}</td>
                       <td class="w-full max-w-0 px-2 py-2">
-                        <a class="block truncate underline-offset-4 hover:underline" href={`/people/${encodeURIComponent(r.slug)}`}>
-                          {r.displayName ?? r.handle}
-                        </a>
-                        <span class="block truncate text-xs text-muted-foreground">@{r.handle}</span>
+                        <PersonName slug={r.slug} handle={r.handle} displayName={r.displayName} />
                       </td>
                       {columns.map((c) => (
                         <td class:list={["px-2 py-2 text-right", !c.phone && "max-sm:hidden"]}>{c.id === "hours" && r.hours < 10 ? decimal(r.hours) : num(r[c.id])}</td>

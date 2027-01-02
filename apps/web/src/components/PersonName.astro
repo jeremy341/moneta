@@ -1,0 +1,23 @@
+---
+// A person in a list: the display name Ships holds, and under it the GitHub name, which opens their
+// GitHub profile. Without a display name the GitHub name is on top, so the link below just says so.
+interface Props {
+  slug: string;
+  handle: string;
+  displayName?: string | null;
+}
+const { slug, handle, displayName } = Astro.props;
+const shown = displayName || handle;
+---
+
+<span class="block min-w-0">
+  <a class="block truncate underline-offset-4 hover:underline" href={`/people/${encodeURIComponent(slug)}`}>{shown}</a>
+  <a
+    class="block w-fit max-w-full truncate text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+    href={`https://github.com/${encodeURIComponent(handle)}`}
+    rel="noreferrer nofollow"
+    aria-label={`${handle} on GitHub`}
+  >
+    {shown === handle ? "GitHub" : `@${handle}`}
+  </a>
+</span>

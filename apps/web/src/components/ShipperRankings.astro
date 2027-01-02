@@ -3,6 +3,7 @@
 import { boardOptions, boardProgram, listLeaders } from "@moneta/db";
 import { num } from "../lib/format";
 import { countryName } from "../lib/geo";
+import PersonName from "./PersonName.astro";
 import TopShippers from "./TopShippers.astro";
 
 const params = Astro.url.searchParams;
@@ -116,9 +117,9 @@ const views = [
                   <a class="block truncate font-medium underline-offset-4 hover:underline" href={topTen(g.value)}>
                     {g.name}
                   </a>
-                  <a class="block truncate text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" href={`/people/${encodeURIComponent(g.slug)}`}>
-                    {g.displayName ?? g.handle}
-                  </a>
+                  <div class="mt-0.5 text-xs">
+                    <PersonName slug={g.slug} handle={g.handle} displayName={g.displayName} />
+                  </div>
                 </div>
                 <span class="shrink-0 tabular-nums">{num(g.hours)} h</span>
               </li>

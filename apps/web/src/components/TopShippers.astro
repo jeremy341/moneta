@@ -3,6 +3,7 @@
 // for the same program or country. Only people with a GitHub name the program recorded are listed.
 import { boardProgram, listCoverage, peopleBoard } from "@moneta/db";
 import { decimal, num, percent } from "../lib/format";
+import PersonName from "./PersonName.astro";
 
 interface Props {
   scope: "all" | "program" | "country";
@@ -48,8 +49,7 @@ const full =
             <tr class="border-b border-border/60">
               <td class="py-1.5 text-muted-foreground">{r.rank}</td>
               <td class="w-full max-w-0 truncate px-2 py-1.5">
-                <a class="underline-offset-4 hover:underline" href={`/people/${encodeURIComponent(r.slug)}`}>{r.displayName ?? r.handle}</a>
-                {r.displayName && r.displayName !== r.handle && <span class="ml-2 text-xs text-muted-foreground">@{r.handle}</span>}
+                <PersonName slug={r.slug} handle={r.handle} displayName={r.displayName} />
               </td>
               <td class="px-2 py-1.5 text-right">{r.hours < 10 ? decimal(r.hours) : num(r.hours)}</td>
               <td class="py-1.5 pl-2 text-right">{num(r.ships)}</td>

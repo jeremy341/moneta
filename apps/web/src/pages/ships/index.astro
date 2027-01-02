@@ -1,5 +1,6 @@
 ---
 import { readShipQuery, searchShips, SHIP_SORTS, shipChoices, shipParams, SHIPS_CSV_MAX } from "@moneta/db";
+import PersonName from "../../components/PersonName.astro";
 import Section from "../../components/Section.astro";
 import Layout from "../../layouts/Layout.astro";
 import { decimal, num } from "../../lib/format";
@@ -109,6 +110,11 @@ const link = "underline-offset-4 hover:text-foreground hover:underline";
                         {isWeb(s.codeUrl) && <a class={link} href={s.codeUrl} rel="noreferrer nofollow">Code</a>}
                         <a class:list={[link, "lg:hidden"]} href={program.href}>{program.name}</a>
                         {person && <a class:list={[link, "wrap-anywhere lg:hidden"]} href={person.href}>{person.name}</a>}
+                        {s.personHandle && (
+                          <a class:list={[link, "wrap-anywhere lg:hidden"]} href={`https://github.com/${encodeURIComponent(s.personHandle)}`} rel="noreferrer nofollow">
+                            {s.personName && s.personName !== s.personHandle ? `@${s.personHandle}` : "GitHub"}
+                          </a>
+                        )}
                         {country && <a class:list={[link, "lg:hidden"]} href={country.href}>{country.name}</a>}
                         {s.approvedAt && <span class="lg:hidden">{s.approvedAt}</span>}
                       </span>
@@ -117,7 +123,13 @@ const link = "underline-offset-4 hover:text-foreground hover:underline";
                       <a class="underline-offset-4 hover:underline" href={program.href}>{program.name}</a>
                     </td>
                     <td class="px-2 py-2 max-lg:hidden">
-                      {person ? <a class="block max-w-40 truncate underline-offset-4 hover:underline" href={person.href}>{person.name}</a> : <span class="text-muted-foreground">-</span>}
+                      {s.personSlug ? (
+                        <div class="max-w-40">
+                          <PersonName slug={s.personSlug} handle={s.personHandle ?? s.personSlug} displayName={s.personName} />
+                        </div>
+                      ) : (
+                        <span class="text-muted-foreground">-</span>
+                      )}
                     </td>
                     <td class="px-2 py-2 max-lg:hidden">
                       {country ? <a class="underline-offset-4 hover:underline" href={country.href}>{country.name}</a> : <span class="text-muted-foreground">-</span>}

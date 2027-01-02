@@ -23,6 +23,16 @@ const onBoard = (filter: Record<string, string> = {}) => `/people?${new URLSearc
 const hoursText = (h: number) => (h < 10 ? decimal(h) : num(h));
 const web = (url: string | null) => (url && /^https?:\/\//i.test(url) ? url : null);
 const plural = (n: number, one: string) => `${num(n)} ${n === 1 ? one : `${one}s`}`;
+/** "pull/12" is a pull request. Anything else is a folder or file, named by its last step. */
+const partName = (part: string) => {
+  if (part.startsWith("pull/")) return `Pull request #${part.slice(5)}`;
+  const last = part.split("/").at(-1)!;
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+};
 
 // Standing.
 const top = (rank: number, of: number) => {
@@ -114,7 +124,7 @@ const listed = sort === "newest" ? projects : [...projects].sort((a, b) => b[sor
     <div class="min-w-0 flex-1">
       <h1 class="text-3xl font-semibold tracking-tight break-words">{name}</h1>
       <p class="break-words text-muted-foreground">
-        @{person.handle}
+        <a class="underline-offset-4 hover:text-foreground hover:underline" href={`https://github.com/${encodeURIComponent(person.handle)}`} rel="noreferrer nofollow">@{person.handle}</a>
         {home && (
           <>
             {" from "}
@@ -305,7 +315,7 @@ const listed = sort === "newest" ? projects : [...projects].sort((a, b) => b[sor
 <Section
   id="ships"
   title={`All ${plural(projects.length, "project")}`}
-  note={projects.length < ships.length ? `${plural(ships.length, "approval")} in Ships. A project approved more than once is one row, with its hours added up.` : undefined}
+  note={projects.length < ships.length ? `${plural(ships.length, "approval")} in Ships. A project approved more than once is one row, with its hours added up. Separate pull requests or folders of a shared repository are separate rows.` : undefined}
 >
   <nav aria-label="Sort projects" class="mb-2 flex gap-2 text-xs">
     {
@@ -336,6 +346,7 @@ const listed = sort === "newest" ? projects : [...projects].sort((a, b) => b[sor
           <tr class="border-b border-border/60 align-top">
             <td class="w-full max-w-0 py-2">
               <span class="block truncate font-medium">{s.name}</span>
+              {s.part && <span class="block truncate text-xs text-muted-foreground">{partName(s.part)}</span>}
               <span class="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
                 <a class="underline-offset-4 hover:text-foreground hover:underline md:hidden" href={`/programs/${s.programSlug}`}>
                   {s.programName}
@@ -353,6 +364,29 @@ const listed = sort === "newest" ? projects : [...projects].sort((a, b) => b[sor
                 {s.topics.filter((t) => t !== "Something else").length > 0 && <span>{s.topics.filter((t) => t !== "Something else").join(", ")}</span>}
                 {!s.handleRecorded && <span>GitHub name guessed from the repo</span>}
               </span>
+              {s.history.length > 1 && (
+                <details class="mt-1 text-xs text-muted-foreground">
+                  <summary class="cursor-pointer hover:text-foreground">Approved {s.history.length} times</summary>
+                  <table class="mt-1 w-full max-w-xs">
+                    <thead>
+                      <tr>
+                        <th class="py-1 text-left font-normal">Date</th>
+                        <th class="py-1 text-right font-normal">Added</th>
+                        <th class="py-1 text-right font-normal">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {s.history.map((h) => (
+                        <tr class="border-t border-border/60">
+                          <td class="py-1 whitespace-nowrap">{h.approvedAt ?? "no date"}</td>
+                          <td class="py-1 text-right whitespace-nowrap">+{decimal(h.hours)} h</td>
+                          <td class="py-1 text-right whitespace-nowrap text-foreground">{decimal(h.total)} h</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </details>
+              )}
             </td>
             <td class="px-2 py-2 whitespace-nowrap max-md:hidden">
               <a class="underline-offset-4 hover:underline" href={`/programs/${s.programSlug}`}>
@@ -361,9 +395,6 @@ const listed = sort === "newest" ? projects : [...projects].sort((a, b) => b[sor
             </td>
             <td class="px-2 py-2 text-right">
               {hoursText(s.hours)}
-              {s.approvals.length > 1 && (
-                <span class="block text-xs whitespace-nowrap text-muted-foreground">{s.approvals.map((h) => hoursText(h)).join(" + ")}</span>
-              )}
               {s.programShipsId === "stardance" && !s.counted && (
                 <span class="block text-xs whitespace-nowrap text-muted-foreground">may be incomplete</span>
               )}

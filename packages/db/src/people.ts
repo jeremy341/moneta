@@ -1,7 +1,7 @@
 // The people pages: a searchable ranking and one page per person. Only what Ships publishes.
 import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db } from "./client.ts";
-import { repoKey } from "./repo.ts";
+import { projectKeys, repoKey } from "./repo.ts";
 import { people, programs, ships, topShippers, loggedProjects } from "./schema.ts";
 
 export const PEOPLE_PAGE = 100;
@@ -327,7 +327,7 @@ export async function personBySlug(slug: string) {
     typicalHours: typical!.hours,
     countryPlace: fromCountry,
     byProgram: byProgram.map(({ id, ...row }) => ({ ...row, place: placeIn.get(id) ?? null })),
-    ...(await withProjects(shipRows)),
+    ...(await withProjects(shipRows, [person.handle, ...person.otherHandles])),
     byMonth,
   };
 }
@@ -397,33 +397,47 @@ async function withLogged<T extends LoggedRow>(rows: T[]) {
 
 /**
  * A person's ships, and the same ships gathered into projects. Ships keeps one record for each
- * approval, so a project's hours are the sum of its records on one repository in one program.
+ * approval, so a project's hours are the sum of its records. See `projectKeys` for what is one project.
  */
-async function withProjects<T extends LoggedRow & { shipId: string; programSlug: string; approvedAt: string | null; stars: number }>(rows: T[]) {
+async function withProjects<T extends LoggedRow & { shipId: string; programSlug: string; approvedAt: string | null; stars: number }>(
+  rows: T[],
+  handles: string[],
+) {
   const ships = await withLogged(rows);
-  const groups = new Map<string, typeof ships>();
-  for (const ship of ships) {
-    const key = `${ship.programSlug}|${repoKey(ship.codeUrl) ?? ship.shipId}`;
+  const keys = projectKeys(ships, handles);
+  const groups = new Map<string, { part: string; records: typeof ships }>();
+  ships.forEach((ship, i) => {
+    const { key, part } = keys[i]!;
     const group = groups.get(key);
-    if (group) group.push(ship);
-    else groups.set(key, [ship]);
-  }
+    if (group) group.records.push(ship);
+    else groups.set(key, { part, records: [ship] });
+  });
+  const round = (hours: number) => Math.round(hours * 100) / 100;
   // Rows come newest first, so the first of each group names the project.
-  const projects = [...groups.values()].map((records) => ({
-    ...records[0]!,
-    hours: Math.round(records.reduce((total, r) => total + r.hours, 0) * 100) / 100,
-    stars: Math.max(...records.map((r) => r.stars)),
-    logged: records.find((r) => r.logged)?.logged ?? null,
-    /** Set where the hours count more than Ships holds: what Ships has for the whole project. */
-    counted: records.some((r) => r.counted)
-      ? {
-          shipsHours: Math.round(records.reduce((total, r) => total + (r.shipsHours ?? r.hours), 0) * 100) / 100,
-          url: records.find((r) => r.counted)!.counted!.url,
-        }
-      : null,
-    /** The hours of each approval, oldest first. */
-    approvals: records.map((r) => r.hours).reverse(),
-  }));
+  const projects = [...groups.values()].map(({ part, records }) => {
+    let total = 0;
+    /** Each approval, oldest first, with the hours the project had after it. */
+    const history = [...records].reverse().map((r) => {
+      total = round(total + r.hours);
+      return { shipId: r.shipId, approvedAt: r.approvedAt, hours: r.hours, total };
+    });
+    return {
+      ...records[0]!,
+      /** The pull request, folder or file, where the repository holds several projects. */
+      part,
+      hours: total,
+      stars: Math.max(...records.map((r) => r.stars)),
+      logged: records.find((r) => r.logged)?.logged ?? null,
+      /** Set where the hours count more than Ships holds: what Ships has for the whole project. */
+      counted: records.some((r) => r.counted)
+        ? {
+            shipsHours: round(records.reduce((sum, r) => sum + (r.shipsHours ?? r.hours), 0)),
+            url: records.find((r) => r.counted)!.counted!.url,
+          }
+        : null,
+      history,
+    };
+  });
   return { ships, projects };
 }
 

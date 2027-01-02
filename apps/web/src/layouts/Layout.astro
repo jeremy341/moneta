@@ -1,0 +1,139 @@
+---
+import { siteCounts } from "@moneta/db";
+import { Input } from "@/components/ui/input";
+import Logo from "../components/Logo.astro";
+import "../styles/global.css";
+
+interface Props {
+  title: string;
+  sample?: boolean;
+  /** Where we are below "moneta", as [label, href]. */
+  crumbs?: [string, string?][];
+  /** Tabs in the header as [label, href, active]. Defaults to the site sections. */
+  tabs?: [string, string, boolean][];
+  /** The page brings its own search box. */
+  ownSearch?: boolean;
+}
+
+const { title, sample = false, crumbs = [], ownSearch = false } = Astro.props;
+const path = Astro.url.pathname;
+const sections = [
+  ["Programs", "/programs"],
+  ["Feed", "/feed"],
+  ["Rankings", "/rankings"],
+  ["Compare", "/compare"],
+  ["Shop", "/shop"],
+  ["Timeline", "/timeline"],
+  ["Stats", "/stats"],
+  ["Calculator", "/calculator"],
+  ["About", "/about"],
+] as const;
+const tabs = Astro.props.tabs ?? sections.map(([label, href]) => [label, href, path.startsWith(href)] as const);
+const counts = await siteCounts();
+---
+
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>{title}</title>
+  </head>
+  <body class="flex min-h-screen flex-col text-sm leading-relaxed">
+    <canvas id="backdrop" class="pointer-events-none fixed inset-0 -z-10 h-full w-full" aria-hidden="true"></canvas>
+    <header class="sticky top-0 z-20 border-b bg-background/80 backdrop-blur-md">
+      <div class="mx-auto max-w-6xl px-4">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-2 pt-3">
+          <a href="/" class="flex items-center gap-2 text-base font-semibold tracking-tight">
+            <Logo class="size-6" /> moneta
+          </a>
+          {
+            crumbs.map(([label, href]) => (
+              <>
+                <span class="text-muted-foreground/60" aria-hidden="true">/</span>
+                {href ? (
+                  <a class="text-muted-foreground hover:text-foreground" href={href}>
+                    {label}
+                  </a>
+                ) : (
+                  <span>{label}</span>
+                )}
+              </>
+            ))
+          }
+          {crumbs.length === 0 && (
+            <span class="ml-3 hidden text-xs text-muted-foreground tabular-nums md:inline">
+              {counts.programs} programs · {counts.transactions} transactions
+            </span>
+          )}
+          {ownSearch ? (
+            <span class="ml-auto h-8" />
+          ) : (
+            <form action="/programs" role="search" class="relative ml-auto w-full sm:w-64">
+              <Input
+                type="search"
+                name="q"
+                id="search"
+                placeholder="Search programs"
+                aria-label="Search programs"
+                defaultValue={Astro.url.searchParams.get("q") ?? ""}
+                className="pr-14"
+              />
+              <kbd
+                data-search-key
+                class="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border px-1 font-sans text-[11px] text-muted-foreground"
+              >Ctrl K</kbd>
+            </form>
+          )}
+        </div>
+        <nav class="mt-1 flex gap-5 overflow-x-auto">
+          {
+            tabs.map(([label, href, active]) => (
+              <a
+                href={href}
+                aria-current={active ? "page" : undefined}
+                class:list={[
+                  "border-b-2 py-2.5 whitespace-nowrap",
+                  active ? "border-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+                ]}
+              >
+                {label}
+              </a>
+            ))
+          }
+        </nav>
+      </div>
+    </header>
+    <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-8">
+      {sample && <p class="mb-6 rounded-lg border border-dashed bg-background px-3 py-2 text-muted-foreground">Sample data. These programs are made up.</p>}
+      <slot />
+    </main>
+    <footer class="border-t bg-background/80">
+      <div class="mx-auto flex max-w-6xl flex-wrap justify-between gap-3 px-4 py-5 text-xs text-muted-foreground">
+        <p>Totals and programs only, from public sources. No pages about people.</p>
+        <p class="flex gap-4">
+          <a class="hover:text-foreground" href="/about">How the numbers work</a>
+          <a class="hover:text-foreground" href="/about#data">Data and API</a>
+          <a class="hover:text-foreground" href="https://github.com/jeremy341/moneta">GitHub</a>
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>
+
+<script>
+  import { dotField, grid } from "../lib/dots";
+
+  dotField(document.getElementById("backdrop") as HTMLCanvasElement, { layout: grid(28, 1.1), reach: 140, push: 16 });
+
+  const search = document.getElementById("search") as HTMLInputElement | null;
+  const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+  if (mac) for (const key of document.querySelectorAll("[data-search-key]")) key.textContent = "⌘K";
+  document.addEventListener("keydown", (event) => {
+    if (!search || event.key.toLowerCase() !== "k" || !(mac ? event.metaKey : event.ctrlKey)) return;
+    event.preventDefault();
+    search.focus();
+    search.select();
+  });
+</script>
